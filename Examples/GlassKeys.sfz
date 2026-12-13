@@ -1,0 +1,5 @@
+// Liberty Music Software • two original synthetic layers
+<global> volume=-4
+<group> lokey=C1 hikey=C7 pitch_keycenter=C4
+<region> lovel=1 hivel=80 sample=Soft.wav
+<region> lovel=81 hivel=127 sample=Bright.wav

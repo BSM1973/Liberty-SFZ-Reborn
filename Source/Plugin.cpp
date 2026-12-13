@@ -14,7 +14,7 @@ public:
  String status="READY";
  std::atomic<int> zone{0},generation{0};
  std::atomic<float> position{0},pitch{0},wheel{0};
- AudioParameterFloat* params[Count]{};
+ RangedAudioParameter* params[Count]{};
  Settings settings;
  CriticalSection ui;
  SpinLock control;
@@ -81,7 +81,7 @@ public:
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
     {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked())engine.cfg=published;}
-    for(int i=0;i<Count;i++)engine.cfg.p[i]=params[i]->get();
+    for(int i=0;i<Count;i++)engine.cfg.p[i]=params[i]->convertFrom0to1(params[i]->getValue());
     engine.bend=pitch;engine.mod=wheel;
     int pos=0,n=out.getNumSamples();
     keys.processNextMidiBuffer(midi,0,n,true);

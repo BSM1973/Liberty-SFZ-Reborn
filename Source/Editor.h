@@ -15,7 +15,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  StringArray filters{"LP 24","LP 12","HP 12","BP 12"},modes{"Classic","One shot","Loop"},waves{"Sine","Triangle","Saw","Square"},
  curves{"Natural","Soft","Hard","Fixed"},sources{"LFO 1","Velocity","Mod wheel","Pressure"},targets{"Filter cutoff","Texture","Pitch","Volume","Pan"},effects{"Saturator","Delay","Reverb"};
  float scale()const{return getWidth()/1866.f;}
- float val(int i)const{return p.params[i]->get();}
+ float val(int i)const{return p.params[i]->convertFrom0to1(p.params[i]->getValue());}
  void set(int i,float v){
     if(i==Start)v=jmin(v,val(End)-1);
     if(i==End)v=jmax(v,val(Start)+1);
@@ -65,7 +65,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;bool big=i>=Character&&i<=Texture;
-    if(val(i)==specs[i].def&&i<Drive)return;
+    if(std::abs(val(i)-specs[i].def)<.0001f&&i<Drive)return;
     auto col=(i==Motion||i==Texture||i==Cutoff||i==Resonance||i==Transpose||i>=Rate)?violet:cyan;
     float radius=big?48.f:28.f;
     fill(g,{x-int(radius)-4,y-int(radius)-4,int(radius)*2+8,int(radius)*2+8},back);
@@ -345,7 +345,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseUp(const MouseEvent&)override{finish();}
  void finish(){if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;stop(note);drag=-1;}
  void resized()override{
-    auto k=scale();search.setBounds(Box(86,326,264,44).toFloat().scaled(k).toNearestInt());search.setFont(Font(FontOptions(21*k)));
+    auto k=scale();search.setBounds(Box(86,326,264,44).toFloat().transformedBy(AffineTransform::scale(k)).toNearestInt());search.setFont(Font(FontOptions(21*k)));
  }
 public:
  explicit Editor(Plugin& proc):AudioProcessorEditor(proc),p(proc),s(proc.settings){
