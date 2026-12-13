@@ -19,10 +19,13 @@ class Layers {
     float scratch[2][256]{},levels[4][2]{},targets[4][2]{};
     bool fresh=true;
     float smoothing=1;
+    float limiterGain=1;
+    double sampleRate=44100;
 public:
     std::array<Engine,4> part;
     Mix mix;
     void prepare(double rate){
+        sampleRate=rate;limiterGain=1;
         for(auto& e:part)e.prepare(rate);
         smoothing=float(1-std::exp(-1/(.005*rate)));
         fresh=true;
@@ -70,7 +73,17 @@ public:
                     }
                 }
             }
-            for(int j=0;j<count;j++){l[j]=std::tanh(l[j]);r[j]=std::tanh(r[j]);}
+            const auto& cfg=part[0].cfg;
+            const bool limit=cfg.p[LimiterOn]>=.5f;
+            const float ceiling=std::pow(10.f,cfg.p[LimiterThreshold]/20.f);
+            const float release=float(std::exp(-1.0/(sampleRate*cfg.p[LimiterRelease]*.001)));
+            for(int j=0;j<count;j++){
+                float peak=std::max(std::abs(l[j]),std::abs(r[j]));
+                float wanted=limit&&peak>ceiling?ceiling/peak:1.f;
+                if(wanted<limiterGain)limiterGain=wanted;
+                else limiterGain=release*limiterGain+(1-release)*wanted;
+                l[j]=std::tanh(l[j]*limiterGain);r[j]=std::tanh(r[j]*limiterGain);
+            }
             frames-=count;l+=count;r+=count;
         }
     }
