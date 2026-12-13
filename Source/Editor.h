@@ -6,6 +6,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  TextEditor search;
  std::unique_ptr<FileChooser> chooser;
  int tab=0,oct=2,note=-1,drag=-1,category=0,scroll=0,preview=-1;
+ int fxSelected=0;
  float origin=0,startValue=0;
  bool favourites=false,zoom=false;
  std::vector<int> rows;
@@ -18,7 +19,21 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  std::vector<Dial> knobs;
  Colour cyan{0xff78e6f4},violet{0xffb19cff},white{0xffd5e4f2},back{0xff171e29};
  StringArray filters{"LP 24","LP 12","HP 12","BP 12"},modes{"Classic","One shot","Loop"},waves{"Sine","Triangle","Saw","Square"},
- curves{"Natural","Soft","Hard","Fixed"},sources{"LFO 1","Velocity","Mod wheel","Pressure"},targets{"Filter cutoff","Texture","Pitch","Volume","Pan"},effects{"Saturator","Delay","Reverb"};
+ curves{"Natural","Soft","Hard","Fixed"},sources{"LFO 1","Velocity","Mod wheel","Pressure"},targets{"Filter cutoff","Texture","Pitch","Volume","Pan"},effects{"Saturator","Ping-Pong Delay","Reverb","8-Band EQ","Compressor","Chorus","Phaser","Flanger","Shimmer","Bitcrusher"};
+ std::vector<int> fxParams(int id)const{
+    switch(id){
+    case FxSaturator:return {Drive,Tilt,Wet};
+    case FxDelay:return {Time,Feedback,Echo};
+    case FxReverb:return {Size,Damping,Room};
+    case FxEq:return {EqGain0,EqGain1,EqGain2,EqGain3,EqGain4,EqGain5,EqGain6,EqGain7};
+    case FxCompressor:return {CompThreshold,CompRatio,CompAttack,CompRelease,CompMakeup,CompSidechain};
+    case FxChorus:return {ChorusRate,ChorusDepth,ChorusMix,ChorusWidth};
+    case FxPhaser:return {PhaserRate,PhaserDepth,PhaserFeedback,PhaserMix};
+    case FxFlanger:return {FlangerRate,FlangerDepth,FlangerFeedback,FlangerMix};
+    case FxShimmer:return {ShimmerPitch,ShimmerFeedback,ShimmerMix};
+    default:return {CrusherBits,CrusherRate,CrusherMix};
+    }
+ }
  float scale()const{return getWidth()/1866.f;}
  float val(int i)const{return p.params[i]->convertFrom0to1(p.params[i]->getValue());}
  void set(int i,float v){
@@ -83,7 +98,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         for(int i=0;i<5;i++)knobs.push_back({GrainSize+i,525+197*i,891});
     }else if(tab==1||tab==2)for(int i=0;i<4;i++)knobs.push_back({(tab==1?Start:Rate)+i,590+217*i,tab==1?890:578});
     if(tab==3)knobs.insert(knobs.end(),{{Sensitivity,647,578},{Pressure,917,578},{Bend,1190,578},{Glide,598,857}});
-    if(tab==4)for(int i=0;i<3;i++)for(int j=0;j<3;j++)knobs.push_back({Drive+s.order[i]*3+j,796+188*j,374+189*i});
+    if(tab==4){auto ids=fxParams(fxSelected);for(int i=0;i<int(ids.size());i++){
+        int cols=ids.size()==8?4:ids.size()==6?3:4;
+        int row=i/cols,col=i%cols;
+        knobs.push_back({ids[i],730+174*col,ids.size()==8?610+195*row:ids.size()==6?620+180*row:735});
+    }knobs.push_back({LimiterThreshold,1050,925});knobs.push_back({LimiterRelease,1255,925});}
  }
  void fill(Graphics& g,Box b,Colour c){g.setColour(c);g.fillRect(b);}
  void text(Graphics& g,Box b,String t,float size,Colour c,bool bold=false,bool left=false){
@@ -120,6 +139,14 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(i==GrainSize||i==Scatter)v=String(int(val(i)))+" ms";
     if(i==GrainPitch)v=String(int(val(i)))+" st";
     if(i==Phase)v=String(int(val(i)))+String::charToString(176);
+    if(i>=EqGain0&&i<=EqGain7)v=String(val(i),1)+" dB";
+    if(i==ShimmerPitch)v=String(int(val(i)))+" st";
+    if(i==CompThreshold)v=String(val(i),1)+" dB";
+    if(i==LimiterThreshold)v=String(val(i),1)+" dB";
+    if(i==CompRatio)v=String(val(i),1)+" : 1";
+    if(i==CompAttack||i==CompRelease||i==LimiterRelease)v=String(val(i),1)+" ms";
+    if(i==ChorusRate||i==PhaserRate||i==FlangerRate)v=String(val(i),2)+" Hz";
+    if(i==CrusherBits)v=String(int(val(i)))+" bit";
     Box b=i==Master?Box(1654,66,95,30):Box(x-51,y+(big?88:60),102,24);
     fill(g,b,back);text(g,b,v,i==Master?21:17,col);
     if(i>=Drive){Box name(x-92,y+33,184,30);fill(g,name,back);text(g,name,specs[i].name,19,white,true);}
@@ -274,13 +301,38 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         text(g,{1013,848,376,36},String(s.voices)+tr(" voix  /  "," voices  /  ")+(s.legato?String("Legato"):tr("Redéclenchement","Retrigger")),23,white,false,true);
         text(g,{1013,884,376,26},tr("Jouez sur le clavier ci-dessous.","Play the keys below to audition."),18,white,false,true);
     }else{
-        fill(g,{1270,253,155,44},back);text(g,{1270,253,155,44},String(s.fx[0]+s.fx[1]+s.fx[2])+"  /  3 ACTIVE",17,white);
-        for(int i=0;i<3;i++){
-            int y=376+i*189,id=s.order[i];
-            badge(g,{435,y,42,40},String::charToString(0x23fb),s.fx[id]);
-            if(p.french||id!=i){fill(g,{487,y+14,208,40},back);text(g,{490,y+14,200,40},effects[id],28,white,true,true);}
+        int active=0;for(bool enabled:s.fx)if(enabled)++active;
+        fill(g,{418,252,720,40},back);text(g,{422,252,715,40},"EFFECTS SIGNAL CHAIN",19,white,true,true);
+        text(g,{1240,252,184,40},String(active)+"  /  10 ACTIVE",17,white);
+        for(int i=0;i<FxCount;i++){
+            int y=310+i*63,id=s.order[i];
+            Colour edge=id==fxSelected?cyan:Colour(0xff34455d);
+            g.setColour(edge);g.drawRoundedRectangle(Box(420,y,248,55).toFloat(),5,1.3f);
+            if(id==fxSelected)fill(g,{421,y+2,3,51},cyan);
+            badge(g,{430,y+8,38,38},String::charToString(0x23fb),s.fx[id]);
+            text(g,{477,y+5,126,44},effects[id],17,id==fxSelected?cyan:white,true,true);
+            badge(g,{607,y+7,27,19},"↑",i>0);badge(g,{607,y+29,27,19},"↓",i<FxCount-1);
         }
-        fill(g,{417,879,935,48},back);text(g,{420,879,930,48},tr("Les flèches changent l’ordre des effets.","Use the arrows to change the audio signal chain."),18,white,false,true);
+        text(g,{690,295,728,34},effects[fxSelected]+"  /  PROCESSOR RESPONSE",17,white,true,true);
+        auto ids=fxParams(fxSelected);
+        graph(g,{690,329,730,215},violet,[&](double t){
+            if(fxSelected==FxEq){
+                double f=45*std::pow(15000./45.,t),db=0;
+                const double centres[8]={45,110,260,620,1450,3400,7800,15000};
+                for(int k=0;k<8;k++){double q=std::log(f/centres[k])*2.4;db+=val(ids[k])*std::exp(-.5*q*q);}
+                return .5+db/36.;
+            }
+            if(fxSelected==FxSaturator){double x=(t-.5)*5;return .5+std::tanh(x)*.43;}
+            if(fxSelected==FxCompressor){double x=t;return x<.45?x*.92:.414+(x-.45)*.38;}
+            if(fxSelected==FxDelay||fxSelected==FxReverb)return .5+.17*std::sin(t*34)*std::exp(-t*1.7);
+            if(fxSelected==FxChorus||fxSelected==FxPhaser||fxSelected==FxFlanger)return .5+.2*std::sin(t*12.566);
+            return .5+.12*std::sin(t*6.283);
+        });
+        fill(g,{690,552,730,48},back);
+        text(g,{702,554,710,44},tr("Sélectionnez un insert, modifiez ses paramètres et réordonnez la chaîne.","Select an insert, adjust its parameters, and reorder the signal chain."),16,white,false,true);
+        fill(g,{690,916,730,56},back);
+        badge(g,{700,923,155,40},tr("Limiteur master","Master limiter"),val(LimiterOn)>=.5f);
+        text(g,{860,922,175,40},tr("APRÈS LE MIXAGE","AFTER LAYER MIX"),15,cyan,false,true);
     }
  }
  Box keyBox(int n)const{
@@ -423,12 +475,14 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         if(at(1303,250,122,51))menu(curves,[this](int i){s.curve=i;});
         if(at(1285,710,140,48))menu({tr("1 voix","1 voice"),tr("8 voix","8 voices"),tr("16 voix","16 voices"),tr("32 voix","32 voices"),tr("64 voix","64 voices")},[this](int i){s.voices=i?4<<i:1;});
         if(at(778,858,91,46))s.legato=!s.legato;
-    }else if(tab==4)for(int i=0;i<3;i++){
-        int top=374+189*i;
-        if(at(433,top,46,46))s.fx[s.order[i]]=!s.fx[s.order[i]];
-        if(i>0&&at(1320,top,43,46))std::swap(s.order[i],s.order[i-1]);
-        if(i<2&&at(1366,top,43,46))std::swap(s.order[i],s.order[i+1]);
+    }else if(tab==4&&at(420,310,248,FxCount*63)){
+        int row=jlimit(0,FxCount-1,(y-310)/63),id=s.order[row];
+        if(at(430,310+row*63+8,38,38))s.fx[id]=!s.fx[id];
+        else if(at(607,310+row*63+7,27,19)&&row>0)std::swap(s.order[row],s.order[row-1]);
+        else if(at(607,310+row*63+29,27,19)&&row<FxCount-1)std::swap(s.order[row],s.order[row+1]);
+        else fxSelected=id;
     }
+    if(tab==4&&at(700,923,155,40))set(LimiterOn,val(LimiterOn)>=.5f?0.f:1.f);
     p.publish();
  }
  void mouseDrag(const MouseEvent& e)override{

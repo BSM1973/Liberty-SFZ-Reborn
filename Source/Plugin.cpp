@@ -64,7 +64,11 @@ public:
  ThreadPool worker{1};
  Plugin():AudioProcessor(BusesProperties().withOutput("Output",AudioChannelSet::stereo(),true)){
     auto addDial=[this](int i){
-        auto s=specs[i];NormalisableRange<float> scale(s.min,s.max,i==Rate?.01f:1.f);
+        auto s=specs[i];float step=1.f;
+        if(i==Rate||i==ChorusRate||i==PhaserRate||i==FlangerRate||
+           (i>=EqGain0&&i<=EqGain7)||i==CompThreshold||i==CompRatio)step=.01f;
+        if(i==CompAttack)step=.1f;
+        NormalisableRange<float> scale(s.min,s.max,step);
         if(i==Cutoff||i==Rate||i==Attack||i==Release||i==Decay)scale.setSkewForCentre(i==Cutoff?1500.f:i==Rate?2.f:450.f);
         addParameter(params[i]=new AudioParameterFloat(ParameterID("param"+String(i),1),s.name,scale,s.def));
     };
@@ -214,6 +218,7 @@ public:
     x.setAttribute("bank",paths[0]);
     x.setAttribute("midi",String(pattern.serialise()));
     x.setAttribute("fr",int(french));x.setAttribute("morph",int(mix.morph));
+    x.setAttribute("fxv",1);
     x.setAttribute("x",double(xy[0]->getValue()));x.setAttribute("y",double(xy[1]->getValue()));
     for(int i=0;i<4;i++){
         auto* el=x.createNewChildElement("layer");const auto& ch=mix.layer[i];
@@ -229,7 +234,7 @@ public:
     auto& s=settings;
     std::ostringstream o;
     o<<s.filter<<' '<<s.shape<<' '<<s.curve<<' '<<s.voices<<' '<<s.mode<<' '<<s.legato<<' '<<s.loop<<' '<<s.reverse<<' '<<s.mute<<' '<<s.routes;
-    for(int i=0;i<3;i++)o<<' '<<s.order[i]<<' '<<s.fx[i];
+    for(int i=0;i<FxCount;i++)o<<' '<<s.order[i]<<' '<<s.fx[s.order[i]];
     for(auto r:s.route)o<<' '<<r.src<<' '<<r.dst<<' '<<r.amount<<' '<<r.active;
     x.setAttribute("options",String(o.str()));copyXmlToBinary(x,dest);
  }
@@ -240,7 +245,14 @@ public:
     auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("Reborn"))return;
     Settings s;std::istringstream in(x->getStringAttribute("options").toStdString());
     in>>s.filter>>s.shape>>s.curve>>s.voices>>s.mode>>s.legato>>s.loop>>s.reverse>>s.mute>>s.routes;
-    for(int i=0;i<3;i++){in>>s.order[i]>>s.fx[i];if(!isPositiveAndBelow(s.order[i],3))return;}
+    const bool extended=x->getIntAttribute("fxv",0)>=1;
+    const int count=extended?FxCount:3;
+    bool seen[FxCount]{};
+    for(int i=0;i<count;i++){
+        int id=0;bool enabled=false;in>>id>>enabled;
+        if(!in||!isPositiveAndBelow(id,extended?FxCount:3)||seen[id])return;
+        s.order[i]=id;if(extended)s.fx[id]=enabled;else s.fx[i]=enabled;seen[id]=true;
+    }
     for(auto& r:s.route){
         in>>r.src>>r.dst>>r.amount>>r.active;
         if(!isPositiveAndBelow(r.src,4)||!isPositiveAndBelow(r.dst,5)||r.amount < -100||r.amount>100)return;

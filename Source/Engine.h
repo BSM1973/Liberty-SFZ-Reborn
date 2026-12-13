@@ -1,10 +1,20 @@
 #pragma once
 #include "Granular.h"
+#include "FxRack.h"
 #include <array>
 namespace reborn {
 enum Param { Master,Character,Motion,Space,Texture,Attack,Decay,Sustain,Release,Cutoff,Resonance,
  Start,End,Fade,Transpose,Rate,Depth,Phase,Lag,Sensitivity,Pressure,Bend,Glide,
- Drive,Tilt,Wet,Time,Feedback,Echo,Size,Damping,Room,GranularOn,GrainFreeze,GrainSize,Stretch,GrainPitch,Scatter,Spread,Count };
+ Drive,Tilt,Wet,Time,Feedback,Echo,Size,Damping,Room,GranularOn,GrainFreeze,GrainSize,Stretch,GrainPitch,Scatter,Spread,
+ EqGain0,EqGain1,EqGain2,EqGain3,EqGain4,EqGain5,EqGain6,EqGain7,
+ CompThreshold,CompRatio,CompAttack,CompRelease,CompMakeup,CompSidechain,
+ ChorusRate,ChorusDepth,ChorusMix,ChorusWidth,
+ PhaserRate,PhaserDepth,PhaserFeedback,PhaserMix,
+ FlangerRate,FlangerDepth,FlangerFeedback,FlangerMix,
+ ShimmerPitch,ShimmerFeedback,ShimmerMix,
+ CrusherBits,CrusherRate,CrusherMix,
+ LimiterOn,LimiterThreshold,LimiterRelease,Count };
+enum FxId { FxSaturator=0,FxDelay,FxReverb,FxEq,FxCompressor,FxChorus,FxPhaser,FxFlanger,FxShimmer,FxCrusher,FxCount };
 struct Spec {const char* name; float min,max,def;};
 constexpr Spec specs[]={
  {"Master",-60,12,0},{"Character",0,100,64},{"Motion",0,100,38},{"Space",0,100,52},{"Texture",0,100,26},
@@ -16,15 +26,29 @@ constexpr Spec specs[]={
  {"Delay time",0,100,36},{"Delay feedback",0,100,44},{"Delay mix",0,100,25},
  {"Reverb size",0,100,64},{"Reverb damping",0,100,40},{"Reverb mix",0,100,25},
  {"Granular",0,1,0},{"Freeze",0,1,0},{"Grain size",10,250,80},{"Stretch",25,400,100},
- {"Grain pitch",-24,24,0},{"Random position",0,200,0},{"Stereo spread",0,100,0}};
+ {"Grain pitch",-24,24,0},{"Random position",0,200,0},{"Stereo spread",0,100,0},
+ {"EQ band 1", -12,12,0},{"EQ band 2",-12,12,0},{"EQ band 3",-12,12,0},{"EQ band 4",-12,12,0},
+ {"EQ band 5",-12,12,0},{"EQ band 6",-12,12,0},{"EQ band 7",-12,12,0},{"EQ band 8",-12,12,0},
+ {"Compressor threshold",-48,0,-18},{"Compressor ratio",1,20,4},{"Compressor attack",.1,100,10},{"Compressor release",10,1000,120},
+ {"Compressor makeup",0,24,3},{"Compressor sidechain",0,100,0},
+ {"Chorus rate",.05,10,.7},{"Chorus depth",0,100,45},{"Chorus mix",0,100,25},{"Chorus width",0,100,70},
+ {"Phaser rate",.05,10,.35},{"Phaser depth",0,100,65},{"Phaser feedback",-95,95,20},{"Phaser mix",0,100,25},
+ {"Flanger rate",.05,10,.25},{"Flanger depth",0,100,45},{"Flanger feedback",-95,95,35},{"Flanger mix",0,100,25},
+ {"Shimmer pitch",0,12,12},{"Shimmer feedback",0,100,35},{"Shimmer mix",0,100,18},
+ {"Crusher bits",4,16,12},{"Crusher rate",1,100,35},{"Crusher mix",0,100,25},
+ {"Master limiter",0,1,1},{"Limiter threshold",-12,0,-1},{"Limiter release",10,500,80}};
 static_assert(sizeof(specs)/sizeof(Spec)==Count);
 struct Route {int src=0,dst=0,amount=36;bool active=true;};
 struct Settings {
  float p[Count];
- int filter=0,shape=0,curve=0,voices=32,mode=0,order[3]={0,1,2},routes=2;
- bool legato=false,loop=false,reverse=false,mute=false,fx[3]={true,false,true};
+ int filter=0,shape=0,curve=0,voices=32,mode=0,order[FxCount]{},routes=2;
+ bool legato=false,loop=false,reverse=false,mute=false,fx[FxCount]{};
+ Settings(){for(int i=0;i<Count;i++)p[i]=specs[i].def;
+    for(int i=0;i<FxCount;i++)order[i]=i;
+    fx[FxSaturator]=true;fx[FxReverb]=true;
+ }
+
  Route route[4]={{0,0,36,true},{1,1,22,true}};
- Settings(){for(int i=0;i<Count;i++)p[i]=specs[i].def;}
  double velocity(double v)const {
     return std::pow(v,(curve==0?1.:curve==1?.55:curve==2?1.7:0.)*(1.55-p[Sensitivity]*.01));
  }
@@ -63,8 +87,8 @@ struct Engine {
  int articulation=-1;
  unsigned rng=1234567,event=0;
  Voice voice[64];
- Ring delays[2][4];
- double state[2][4]{},tone[2]{};
+ FxProcessor fxProcessor;
+ double state[2][4]{};
  struct KeyState {
     unsigned next=0,step=0;
     struct Selection {double random=0;int sw=-1;} selection,pendingSelection;
@@ -77,7 +101,7 @@ struct Engine {
  double cursor=0;
  void reset(){articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
  void prepare(double fs){
-    sr=fs;reset();for(auto& ch:delays)for(auto& d:ch)d.prepare(sr);
+    sr=fs;reset();fxProcessor.prepare(sr);
     for(auto& ch:state)for(auto& x:ch)x=0;
  }
  void off(int n){
@@ -170,26 +194,9 @@ struct Engine {
     }
     return x;
  }
- double effect(double x,int c){
-    auto p=cfg.p;auto& d=delays[c];
-    for(int id:cfg.order)if(cfg.fx[id]){
-        if(id==0){
-            tone[c]+=.12*(x-tone[c]);
-            double u=x+(x-2*tone[c])*(p[Tilt]-50)*.017;
-            x+=(std::tanh(u*(1+p[Drive]*.08))*.7-x)*p[Wet]*.01;
-        }else if(id==1){
-            auto e=d[0].tick(x,int(sr*(.01+.0099*p[Time])),.0095*p[Feedback],.12);
-            x+=(e-x)*p[Echo]*.01;
-        }else{
-            double r=0;
-            for(int j=1;j<=3;j++)r+=d[j].tick(x,int(sr*(.016+.0113*j+.0021*c)*(1+.01*p[Size])),.52+.0043*p[Size],.009*p[Damping]);
-            x+=(r*.26-x)*std::min(.95,p[Room]*.01*(.22+.015*p[Space]));
-        }
-    }
-    return x;
- }
  void render(float* l,float* r,int count,bool raw=false){
     auto p=cfg.p;
+    fxProcessor.update(p,sr);
     const int halfLength=std::max(2,int(std::round(sr*p[GrainSize]*.0005)));
     for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
     while(count>0){
@@ -274,12 +281,13 @@ struct Engine {
                 if(v.region==region)cursor=v.pos/s.size();
                 v.age+=1/sr;v.pos+=v.travel;
             }
-            for(int c=0;c<2;c++){
-                double x=filter(y[c],c,g,k);
-                x+=texture*(std::tanh(3*x)*.55-x);
-                double out=effect(x,c)*gain;
-                (c?r:l)[j]=float(raw?out:std::tanh(out));
-            }
+            double left=filter(y[0],0,g,k);
+            double right=filter(y[1],1,g,k);
+            left+=texture*(std::tanh(3*left)*.55-left);
+            right+=texture*(std::tanh(3*right)*.55-right);
+            fxProcessor.process(left,right,p,cfg.fx,cfg.order);
+            l[j]=float(raw?left*gain:std::tanh(left*gain));
+            r[j]=float(raw?right*gain:std::tanh(right*gain));
         }
         l+=frames;r+=frames;
     }
