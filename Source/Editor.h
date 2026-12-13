@@ -266,7 +266,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     layout();filterList();
     if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
     if(at(1386,45,190,49)){
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.1.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.2.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
     }
     if(at(1610,32,49,72))s.mute=!s.mute;
     if(at(1770,509,44,44))for(int i=Character;i<=Texture;i++){p.params[i]->beginChangeGesture();set(i,specs[i].def);p.params[i]->endChangeGesture();}

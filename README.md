@@ -1,6 +1,6 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.1.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.2.0, JUCE et C++17.
 
 [Compilations et téléchargements](https://github.com/BSM1973/Liberty-SFZ-Reborn/actions/workflows/build.yml)
 
@@ -22,13 +22,24 @@ Instrument virtuel de Liberty Music Software. Version de développement 0.1.0, J
 
 Character agit sur la fréquence du filtre, Motion sur le vibrato, Space sur le mélange de la réverbération et Texture sur la saturation avant le rack. Les graphes de filtre et d’enveloppe sont schématiques. Le clavier reçoit les notes des 16 canaux MIDI. CC1 contrôle la modulation et CC64 la pédale.
 
+## Vérifier l’alternance des prises
+
+Ouvrir **Examples/Alternance.sfz** avec le dossier Mapping et les deux WAV à leur emplacement d’origine. Jouer trois fois le même do à vélocité constante. On entend successivement Soft, Bright et Soft. Jouer un ré entre deux do ne décale pas la séquence du do.
+
+La version 0.2.0 ajoute les fonctions suivantes.
+
+- Lecture des directives `#define` et `#include` sur des lignes séparées. Chaque inclusion est relative au fichier qui la contient et doit rester dans le dossier du SFZ principal ou ses sous-dossiers. Les chemins des échantillons partent du SFZ principal. Limites de 16 niveaux et 16 Mo de texte cumulé.
+- Alternance par note MIDI avec `seq_length` et `seq_position`. Les couches de vélocité partagent le même compteur par note.
+- Déclenchement de `trigger=release_key` à la levée de la touche et de `trigger=release` à la fin de la tenue par la pédale CC64. Une seule libération différée est mémorisée par note. Les sons de relâchement sont joués une fois.
+- Lecture des paramètres `ampeg_attack`, `ampeg_decay`, `ampeg_sustain` et `ampeg_release`. Si une région définit une valeur, le potentiomètre correspondant la multiplie par le rapport entre le réglage courant et sa valeur initiale. Un temps nul défini dans le SFZ reste donc nul. Les autres paramètres suivent la façade directement.
+
 ## Périmètre SFZ
 
 Lecture en mémoire, avec un plafond de 256 millions de valeurs audio décodées par banque. Utiliser de préférence des WAV mono ou stéréo. Les fichiers identiques référencés par le même chemin sont partagés.
 
 Prise en charge partielle des sections control, global, master, group et region. Opcodes implémentés dans [Bank.h](Source/Bank.h) : default_path, sample, key, lokey, hikey, pitch_keycenter, lovel, hivel, volume, pan, transpose, tune, offset, end, loop_mode, loop_start, loop_end.
 
-Les autres opcodes sont ignorés. Les inclusions sont refusées. Les scripts, séquences round robin, déclenchements au relâchement, les enveloppes propres aux régions et les articulations complexes peuvent donc produire un rendu incorrect. Pas de streaming disque. Le chargement est asynchrone, attendre READY avant de lancer un rendu.
+Les autres opcodes sont ignorés. Les scripts, les sélections aléatoires, les articulations complexes et les autres modes de déclenchement peuvent donc produire un rendu incorrect. Pas de streaming disque. Le chargement est asynchrone, attendre READY avant de lancer un rendu.
 
 ## Compilation
 

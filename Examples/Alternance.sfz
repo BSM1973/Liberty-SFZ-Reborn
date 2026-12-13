@@ -1,0 +1,6 @@
+// Alternate the two demo samples on each key.
+#define $soft Soft.wav
+#define $bright Bright.wav
+<global> volume=-5 ampeg_attack=0.005 ampeg_decay=0.15 ampeg_sustain=80 ampeg_release=0.25
+<group> lokey=C1 hikey=C7 pitch_keycenter=C4 seq_length=2
+#include "Mapping/Alternance.inc"

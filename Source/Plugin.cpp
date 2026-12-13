@@ -1,3 +1,4 @@
+#include "Preprocess.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
 #include "Engine.h"
@@ -44,7 +45,7 @@ public:
                 if(!sfz.existsAsFile()||sfz.getSize()>16000000)throw std::runtime_error("Missing or oversized SFZ");
                 AudioFormatManager fm;fm.registerBasicFormats();
                 int64 total=0;
-                next=parse(sfz.loadFileAsString().toStdString(),[&](string file){
+                next=parse(SfzSource::load(fs::u8path(path.toStdString())),[&](string file){
                     File f=sfz.getParentDirectory().getChildFile(String::fromUTF8(file.c_str()));
                     std::unique_ptr<AudioFormatReader> reader(fm.createReaderFor(f));
                     if(!reader||reader->lengthInSamples<2||reader->lengthInSamples>120000000||reader->sampleRate<1000||reader->sampleRate>768000)

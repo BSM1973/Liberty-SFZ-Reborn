@@ -11,7 +11,11 @@ namespace reborn {
 using std::string;
 constexpr double tau=6.283185307179586;
 struct Sample { std::vector<float> l,r; double rate=44100; };
+enum class Trigger { attack, keyUp, release };
 struct Region {
+    int length=1,position=1;
+    Trigger trigger=Trigger::attack;
+    double attack=-1,decay=-1,sustainLevel=-1,release=-1;
     int sample=0,lo=0,hi=127,root=60,lv=0,hv=127,offset=0,end=-1,ls=0,le=-1;
     double tuning=0,gain=1,pan=0;
     bool loop=false,one=false,sustain=false;
@@ -44,11 +48,26 @@ template<class Read> Bank parse(string src,Read read) {
         z.pan=std::clamp(num("pan")/100,-1.,1.);
         if(!std::isfinite(z.pan+z.tuning+z.gain)||std::abs(z.tuning)>240||z.root<0||z.root>127)
             throw std::runtime_error("Invalid region");
+        z.length=std::max(1,get("seq_length",1));
+        z.position=get("seq_position",1);
+        if(z.position<1||z.position>z.length)throw std::runtime_error("Invalid seq_position");
+        const auto trigger=current["trigger"];
+        if(trigger=="release_key")z.trigger=Trigger::keyUp;
+        if(trigger=="release")z.trigger=Trigger::release;
+        auto env=[&](string name){
+            if(!current.count(name))return -1.;
+            double value=num(name);
+            if(!std::isfinite(value)||value<0||value>1000)throw std::runtime_error("Invalid SFZ envelope");
+            return value;
+        };
+        z.attack=env("ampeg_attack");z.decay=env("ampeg_decay");
+        z.sustainLevel=std::min(100.,env("ampeg_sustain"));z.release=env("ampeg_release");
         auto mode=current["loop_mode"];
-        z.one=mode=="one_shot"; z.sustain=mode=="loop_sustain";
+        z.one=mode=="one_shot"||z.trigger!=Trigger::attack; z.sustain=mode=="loop_sustain";
         z.loop=z.sustain||mode=="loop_continuous";
         z.offset=get("offset",0); z.end=get("end",-1);
         z.ls=get("loop_start",0);z.le=get("loop_end",-1);
+        if(current["sample"].empty())throw std::runtime_error("SFZ region without sample");
         auto file=path+current.at("sample");
         std::replace(file.begin(),file.end(),'\\','/');
         if(!cache.count(file)) { cache[file]=int(b.samples.size()); b.samples.push_back(read(file)); }
@@ -59,9 +78,12 @@ template<class Read> Bank parse(string src,Read read) {
     if(src.find("#include")!=string::npos) throw std::runtime_error("SFZ #include unsupported");
     std::regex token(R"(<(\w+)>|(\w+)\s*=)");
     for(std::sregex_iterator i(src.begin(),src.end(),token),end;i!=end;) {
-        auto m=*i; ++i;
-        if(m[1].matched) {
-            finish();tag=m[1].str();
+        const bool header=(*i)[1].matched;
+        auto name=(*i)[header?1:2].str();
+        auto a=i->position()+i->length();
+        ++i;
+        if(header) {
+            finish();tag=name;
             if(tag=="global") current.clear();
             else if(tag=="master") current=global;
             else if(tag=="group") current=master;
@@ -70,11 +92,10 @@ template<class Read> Bank parse(string src,Read read) {
             if(tag=="master") master=group=current;
             if(tag=="group") group=current;
         } else {
-            auto a=m.position()+m.length();
             string value=src.substr(a,(i==end?src.size():i->position())-a);
             value.erase(value.find_last_not_of(" \t\r\n\"")+1);
             value.erase(0,value.find_first_not_of(" \t\r\n\""));
-            auto op=m[2].str();
+            auto op=name;
             if(op=="default_path") path=value;
             current[op]=value;
             if(tag=="global") global=master=group=current;
