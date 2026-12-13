@@ -182,7 +182,7 @@ struct Engine {
     }
     return x;
  }
- void render(float* l,float* r,int count){
+ void render(float* l,float* r,int count,bool raw=false){
     auto p=cfg.p;
     for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
     while(count>0){
@@ -262,7 +262,8 @@ struct Engine {
             for(int c=0;c<2;c++){
                 double x=filter(y[c],c,g,k);
                 x+=texture*(std::tanh(3*x)*.55-x);
-                (c?r:l)[j]=float(std::tanh(effect(x,c)*gain));
+                double out=effect(x,c)*gain;
+                (c?r:l)[j]=float(raw?out:std::tanh(out));
             }
         }
         l+=frames;r+=frames;

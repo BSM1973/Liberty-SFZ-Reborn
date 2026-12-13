@@ -1,6 +1,16 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.3.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.4.0, JUCE et C++17.
+
+## Couches et morphing XY en version 0.4.0
+
+1. Choisir **Couches 06**. A correspond à la banque de la page Lecture. Choisir B, C ou D puis cliquer sur un instrument de la bibliothèque, ou cliquer directement sur le nom dans la rangée. La croix retire une couche secondaire. Les réglages de synthèse et les effets sont partagés, avec un moteur et un cache indépendants par banque.
+2. Glisser les valeurs vers le haut ou vers le bas. Maj affine le mouvement et le double-clic rétablit la valeur initiale. **Bas** et **Haut** sont inclusifs. Par exemple, pour séparer basse et piano, régler le haut de A sur B3 et le bas de B sur C4. Les touches de sélection restent utilisables en dehors de la plage.
+3. Ajuster le niveau, le panoramique et l’accordage (100 cents par demi-ton). M coupe la couche et S l’écoute en solo. Les voix inaudibles continuent à jouer pour permettre les transitions sur les notes tenues.
+4. Activer le pad XY ou glisser directement sur sa surface. A et B occupent les coins supérieurs, C et D les coins inférieurs. La pondération à puissance constante place chaque couche à 50 % au centre. Un coin vide produit du silence. Les deux axes Morph X et Morph Y sont automatisables. Désactiver le morphing pour superposer les sons à leurs niveaux de mixage.
+5. Enregistrer un fichier **.reborn** puis choisir **Ouvrir** pour le rappeler. Il référence les SFZ par chemin absolu et ne contient ni la bibliothèque ni les favoris. Si une nouvelle banque est introuvable, la combinaison précédente reste disponible. Attendre la fin du chargement. Les sessions DAW conservent aussi la bibliothèque, les favoris et la langue. Les anciens projets à un seul instrument sont affectés à A.
+
+Le français est sélectionné à la première ouverture. Le sélecteur Français / English est en haut à droite. Les noms d’instruments, certaines inscriptions de la façade d’origine, les noms de paramètres exposés à la DAW et les diagnostics techniques peuvent rester en anglais. La forme d’onde, le moniteur de streaming et l’affichage des articulations correspondent à A. La limite de polyphonie et le budget de mémoire sont appliqués par couche.
 
 [Compilations et téléchargements](https://github.com/BSM1973/Liberty-SFZ-Reborn/actions/workflows/build.yml)
 
@@ -9,7 +19,7 @@ Instrument virtuel de Liberty Music Software. Version de développement 0.3.0, J
 1. Ouvrir Standalone ou charger l’instrument sur une piste MIDI. Les paquets de développement sont non signés et non notarisés. macOS propose AU, VST3 et Standalone. Windows propose VST3 et Standalone.
 2. Sélectionner un son à gauche et cliquer sur le clavier. Les cinq sons de démonstration sont synthétisés. Le nom des instruments et leur habillage reprennent les cinq captures fournies.
 3. Déposer un fichier .sfz ou cliquer sur **Add SFZ reference**. Conserver les échantillons associés à leur emplacement relatif. Pour un essai, récupérer le dossier [Examples](Examples) complet et ouvrir GlassKeys.sfz. Jouer le do central doucement puis fort. Le numéro de région doit changer.
-4. Glisser les potentiomètres verticalement, maintenir Maj pour affiner et double-cliquer pour réinitialiser. La hauteur du clic sur le clavier détermine la vélocité. Les flèches près du nom de l’instrument parcourent la bibliothèque. La molette de la souris fait défiler la liste.
+4. Glisser les potentiomètres verticalement, maintenir Maj pour affiner et double-cliquer pour réinitialiser. La hauteur du clic sur le clavier détermine la vélocité. Les flèches près du nom de l’instrument parcourent la bibliothèque filtrée. La molette de la souris fait défiler la liste.
 5. Les projets mémorisent les chemins absolus, favoris, commandes et routages. Ils ne contiennent pas les échantillons. Sur un autre ordinateur, recharger le SFZ si nécessaire.
 
 | Page | Fonctions |

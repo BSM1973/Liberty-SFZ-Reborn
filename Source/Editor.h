@@ -1,4 +1,5 @@
 class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndDropTarget {
+ friend struct EditorTest;
  Plugin& p;
  Settings& s;
  Image pages[5];
@@ -25,7 +26,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(i==End)v=jmax(v,val(Start)+1);
     p.params[i]->setValueNotifyingHost(p.params[i]->convertTo0to1(v));
  }
- void timerCallback()override{repaint();}
+ bool wasFrench=false;
+ void timerCallback()override{
+    ScopedLock guard(p.ui);
+    if(wasFrench!=p.french){words();wasFrench=p.french;}
+    repaint();
+ }
  void filterList(){
     auto query=search.getText();
     if(lastSize!=p.library.size()||lastCategory!=category||lastFavourites!=favourites||
@@ -68,7 +74,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         p.library.addIfNotAlreadyThere(path);
     }
     if(first.isEmpty())return;
-    category=0;favourites=false;search.clear();scroll=p.library.indexOf(first);stop(preview);p.load(first);
+    category=0;favourites=false;search.clear();scroll=p.library.indexOf(first);assignSound(first);
  }
  void layout(){
     knobs={{Master,1782,68},{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};
@@ -87,6 +93,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     g.setColour(on?cyan:Colour(0xff34455d));g.drawRoundedRectangle(b.toFloat(),5,1.4f);
     text(g,b,t,19,on?cyan:white);
  }
+ #include "LayerPage.h"
+ #include "Language.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;bool big=i>=Character&&i<=Texture;
     if(std::abs(val(i)-specs[i].def)<.0001f&&i<Drive)return;
@@ -154,7 +162,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     text(g,{b.getRight()-185,b.getY(),175,38},"LIVE WAVEFORM",16,cyan);
  }
  void library(Graphics& g){
-    filterList();int id=p.selected;
+    filterList();int id=tab==5?p.library.indexOf(p.paths[target]):p.selected;
     if(favourites)badge(g,{316,259,42,42},"*",true);
     if(category)badge(g,{44,387,315,44},cats[category-1],true);
     fill(g,{320,446,38,30},back);text(g,{320,446,38,30},String(int(rows.size())).paddedLeft('0',2),17,white);
@@ -172,6 +180,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         }
         if(i>=0&&p.favs.contains(p.library[i]))text(g,{315,y+20,34,40},String::charToString(0x2605),24,cyan);
     }
+    id=p.selected;
     if(id||p.library.size()!=5){
         fill(g,{1480,306,330,92},back);g.drawImage(pages[0],1484,314,73,73,52,495+(id%5)*83,53,53);
         text(g,{1572,318,232,42},p.label(id),29,white,true,true);
@@ -190,7 +199,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         }
         fill(g,{1100,658,325,49},back);
         text(g,{1100,658,325,49},String(int(p.engine.bank.zones.size()))+" REGIONS   /   "+(p.selected<5?"DEMO":"SFZ"),17,white);
-        badge(g,{421,663,173,40},preview<0?"Play preview":"Stop",true);
+        badge(g,{421,663,173,40},preview<0?tr("Préécoute","Play preview"):String("Stop"),true);
         if(s.loop)badge(g,{604,663,42,40},"L",true);
         if(s.reverse)badge(g,{656,663,42,40},"R",true);
         if(tab==0){
@@ -205,12 +214,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
                     return s.filter==3?q:.75/(1+std::exp(x*(s.filter==2?-4:s.filter==0?6:3)))+q*val(Resonance)*.003;
                 });
         }else{
-            fill(g,{420,797,680,38},back);text(g,{424,797,670,38},"Trim boundaries and playback settings",20,white,false,true);
-            if(s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
+            fill(g,{420,797,680,38},back);text(g,{424,797,670,38},tr("Bornes de lecture, fondu et transposition","Trim boundaries and playback settings"),20,white,false,true);
+            if(p.french||s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
         }
         waveform(g);
     }else if(tab==2){
-        if(s.shape)badge(g,{1301,253,119,44},waves[s.shape]);
+        if(p.french||s.shape)badge(g,{1301,253,119,44},waves[s.shape]);
         s.p[Phase]=val(Phase);
         graph(g,{422,312,997,229},violet,[&](double t){return .5+s.wave(t*val(Rate)*1.2)*val(Depth)*.005;});
         fill(g,{418,770,1009,231},back);
@@ -223,22 +232,22 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             text(g,{1296,y,75,40},String(a.amount)+"%",18,cyan);badge(g,{1376,y,40,40},"x");
         }
     }else if(tab==3){
-        if(s.curve)badge(g,{1305,253,115,44},curves[s.curve]);
+        if(p.french||s.curve)badge(g,{1305,253,115,44},curves[s.curve]);
         s.p[Sensitivity]=val(Sensitivity);
         graph(g,{422,312,997,229},cyan,[&](double t){return s.velocity(t);});
         if(s.voices!=32)badge(g,{1287,710,133,44},String(s.voices)+" voices");
         if(s.legato)badge(g,{779,860,87,40},"Legato",true);
         fill(g,{1008,844,386,72},back);
-        text(g,{1013,848,376,36},String(s.voices)+" voices  /  "+(s.legato?"Legato":"Retrigger"),23,white,false,true);
-        text(g,{1013,884,376,26},"Play the keys below to audition.",18,white,false,true);
+        text(g,{1013,848,376,36},String(s.voices)+tr(" voix  /  "," voices  /  ")+(s.legato?String("Legato"):tr("Redéclenchement","Retrigger")),23,white,false,true);
+        text(g,{1013,884,376,26},tr("Jouez sur le clavier ci-dessous.","Play the keys below to audition."),18,white,false,true);
     }else{
         fill(g,{1270,253,155,44},back);text(g,{1270,253,155,44},String(s.fx[0]+s.fx[1]+s.fx[2])+"  /  3 ACTIVE",17,white);
         for(int i=0;i<3;i++){
             int y=376+i*189,id=s.order[i];
             badge(g,{435,y,42,40},String::charToString(0x23fb),s.fx[id]);
-            if(id!=i){fill(g,{487,y+14,208,40},back);text(g,{490,y+14,200,40},effects[id],28,white,true,true);}
+            if(p.french||id!=i){fill(g,{487,y+14,208,40},back);text(g,{490,y+14,200,40},effects[id],28,white,true,true);}
         }
-        fill(g,{417,879,935,48},back);text(g,{420,879,930,48},"Use the arrows to change the audio signal chain.",18,white,false,true);
+        fill(g,{417,879,935,48},back);text(g,{420,879,930,48},tr("Les flèches changent l’ordre des effets.","Use the arrows to change the audio signal chain."),18,white,false,true);
     }
  }
  Box keyBox(int n)const{
@@ -275,19 +284,22 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void paint(Graphics& g)override{
     ScopedLock guard(p.ui);g.fillAll(back);g.addTransform(AffineTransform::scale(scale()));
-    g.drawImageAt(pages[tab],0,0);
+    g.drawImageAt(pages[tab==5?0:tab],0,0);
     badge(g,{1388,47,184,43},"MIDI   /   AUDIO",true);
     fill(g,{45,1213,1350,33},Colour(0xff0d111a));
     auto& bank=p.engine.bank;
     String info=p.status;
+    if(info=="READY")info=tr("PRÊT","READY");
+    if(info=="LOADING")info=tr("CHARGEMENT","LOADING");
+    if(info=="Invalid preset")info=tr("Preset invalide","Invalid preset");
     if(bank.stream)info+="    /    STREAM    GAPS (frames) "+String(bank.stream->misses.load())+"    ERR "+String(bank.stream->errors.load());
     int sw=p.currentSwitch.load();
     if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
     text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+info,17,cyan,false,true);
     if(s.mute)badge(g,{1614,43,44,48},"M",true);
-    library(g);layout();centre(g);
+    library(g);layout();if(tab==5)layersPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
-    keyboard(g);
+    keyboard(g);captions(g);
  }
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
@@ -301,26 +313,29 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     int x=int(e.x/scale()),y=int(e.y/scale());
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     layout();filterList();
+    if(at(1556,150,266,55)){wasFrench=p.french=x<1690;words();return;}
+    if(at(1170,145,255,64)){tab=5;zoom=false;return;}
+    if(tab==5&&at(400,241,1041,770)){layersMouse(x,y,e);return;}
     if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
     if(at(1386,45,190,49)){
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.3.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.4.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
     }
     if(at(1610,32,49,72))s.mute=!s.mute;
     if(at(1770,509,44,44))for(int i=Character;i<=Texture;i++){p.params[i]->beginChangeGesture();set(i,specs[i].def);p.params[i]->endChangeGesture();}
     if(at(315,258,45,44)){favourites=!favourites;scroll=0;}
-    if(at(43,385,317,47)){StringArray options=cats;options.insert(0,"All categories");menu(options,[this](int i){category=i;scroll=0;});}
+    if(at(43,385,317,47)){StringArray options=cats;options.insert(0,tr("Toutes les catégories","All categories"));menu(options,[this](int i){category=i;scroll=0;});}
     if(at(43,480,317,415)){
         int k=scroll+(y-480)/83;
-        if(k<int(rows.size())){int i=rows[k];if(x>311)star(i);else{stop(preview);p.load(p.library[i]);}}
+        if(k<int(rows.size())){int i=rows[k];if(x>311)star(i);else{assignSound(p.library[i]);}}
     }
     if(at(43,941,317,54))choose();
     if(at(1770,256,43,42))star(p.selected);
     if(at(1480,415,43,43)||at(1771,415,44,43)){
         if(rows.empty())return;
         int n=int(rows.size());
-        auto it=std::find(rows.begin(),rows.end(),p.selected);
+        auto it=std::find(rows.begin(),rows.end(),tab==5?p.library.indexOf(p.paths[target]):p.selected);
         int k=it==rows.end()?(x<1600?n-1:0):(int(it-rows.begin())+(x<1600?-1:1)+n)%n;
-        stop(preview);p.load(p.library[rows[k]]);scroll=jlimit(jmax(0,k-4),k,scroll);
+        assignSound(p.library[rows[k]]);scroll=jlimit(jmax(0,k-4),k,scroll);
     }
     if(at(1686,1133,106,38))oct=jlimit(-1,6,oct+(x<1723?-1:x>1754?1:0));
     if(at(44,1082,142,111)){drag=x<115?-2:-3;mouseDrag(e);return;}
@@ -360,9 +375,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         }
     }else if(tab==3){
         if(at(1303,250,122,51))menu(curves,[this](int i){s.curve=i;});
-        if(at(1285,710,140,48))menu({"1 voice","8 voices","16 voices","32 voices","64 voices"},[this](int i){s.voices=i?4<<i:1;});
+        if(at(1285,710,140,48))menu({tr("1 voix","1 voice"),tr("8 voix","8 voices"),tr("16 voix","16 voices"),tr("32 voix","32 voices"),tr("64 voix","64 voices")},[this](int i){s.voices=i?4<<i:1;});
         if(at(778,858,91,46))s.legato=!s.legato;
-    }else for(int i=0;i<3;i++){
+    }else if(tab==4)for(int i=0;i<3;i++){
         int top=374+189*i;
         if(at(433,top,46,46))s.fx[s.order[i]]=!s.fx[s.order[i]];
         if(i>0&&at(1320,top,43,46))std::swap(s.order[i],s.order[i-1]);
@@ -380,10 +395,15 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     else if(drag==-4){
         int n=hit(int(x),int(y));if(n==note)return;stop(note);
         if(n>=0){note=n;p.keys.noteOn(1,n,jlimit(.12f,1.f,(y-1060)/125));}
+    }else if(drag==-5)pad(x,y);
+    else if(drag==-6){
+        float speed=editCol==4?12.f:editCol==2?.25f:1.f;
+        if(e.mods.isShiftDown())speed=editCol==4?1.f:speed*.2f;
+        edit(startValue+(origin-y)*speed);
     }else if(drag<=-10){s.route[-10-drag].amount=jlimit(-100,100,int((x-1039)*.8f)-100);p.publish();}
  }
  void mouseUp(const MouseEvent&)override{finish();}
- void finish(){if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;stop(note);drag=-1;}
+ void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;stop(note);drag=-1;}
  void resized()override{
     auto k=scale();search.setBounds(Box(86,326,264,44).toFloat().transformedBy(AffineTransform::scale(k)).toNearestInt());search.setFont(Font(FontOptions(21*k)));
  }
@@ -395,6 +415,7 @@ public:
     addAndMakeVisible(search);search.setColour(TextEditor::backgroundColourId,Colour(0xff121923));
     search.setColour(TextEditor::outlineColourId,Colours::transparentBlack);
     search.setColour(TextEditor::focusedOutlineColourId,cyan);search.setTextToShowWhenEmpty("Search instruments",Colour(0xff9aafc9));
+    words();wasFrench=p.french;
     search.onTextChange=[this]{scroll=0;};
     setResizable(true,true);setResizeLimits(746,501,2239,1502);getConstrainer()->setFixedAspectRatio(1866./1252.);
     setSize(1120,751);startTimerHz(24);
