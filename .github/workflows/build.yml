@@ -33,3 +33,9 @@ jobs:
             build/Reborn_artefacts/Release/VST3/
             build/Reborn_artefacts/Release/Standalone/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-FX-UI
+          path: build/previews/*.png
+          if-no-files-found: error

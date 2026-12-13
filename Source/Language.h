@@ -1,3 +1,18 @@
+ String parameterLabel(int id) const {
+    static constexpr const char* labels[]={"Niveau","Caractère","Mouvement","Espace","Texture","Attaque","Déclin","Maintien","Relâchement","Coupure","Résonance",
+        "Début","Fin","Fondu","Transposition","Fréquence","Profondeur","Phase","Retard","Sensibilité","Pression","Plage","Glissé",
+        "Saturation","Couleur","Mix saturation","Temps","Réinjection","Mix délai","Taille","Amortissement","Mix réverb.",
+        "Granulaire","Gel","Taille du grain","Durée","Hauteur","Position aléatoire","Largeur stéréo",
+        "Gain EQ 1","Gain EQ 2","Gain EQ 3","Gain EQ 4","Gain EQ 5","Gain EQ 6","Gain EQ 7","Gain EQ 8",
+        "Seuil compresseur","Ratio compresseur","Attaque compresseur","Relâchement compresseur","Gain compresseur","Filtre du détecteur",
+        "Vitesse chorus","Profondeur chorus","Mix chorus","Largeur chorus",
+        "Vitesse phaser","Profondeur phaser","Feedback phaser","Mix phaser",
+        "Vitesse flanger","Profondeur flanger","Feedback flanger","Mix flanger",
+        "Hauteur shimmer","Feedback shimmer","Mix shimmer","Bits crusher","Fréquence crusher","Mix crusher",
+        "Limiteur master","Seuil limiteur","Relâchement limiteur"};
+    static_assert(sizeof(labels)/sizeof(labels[0])==Count);
+    return p.french ? String::fromUTF8(labels[id]) : String(specs[id].name);
+ }
  void captions(Graphics& g){
     auto title=[&](Box b,String value,float h=18.f){
         fill(g,b,back);text(g,b,value,h,white,true,true);
@@ -36,29 +51,13 @@
     }else if(tab==3){
         title({453,257,435,37},tr("RÉPONSE À LA VÉLOCITÉ",""));title({453,714,391,37},"GESTION DES VOIX");
         badge(g,{1287,710,133,44},String(s.voices)+" voix");
-    }else if(tab==4){
-        title({453,257,391,37},tr("CHAÎNE D’EFFETS",""));
-        int active=0;for(bool enabled:s.fx)if(enabled)++active;
-        title({1280,260,140,34},String(active)+" / 10 ACTIFS",16);
     }
-    const char* labels[]={"Niveau","Caractère","Mouvement","Espace","Texture","Attaque","Déclin","Maintien","Relâchement","Coupure","Résonance",
-        "Début","Fin","Fondu","Transposition","Fréquence","Profondeur","Phase","Retard","Sensibilité","Pression","Plage","Glissé",
-        "Saturation","Couleur","Mix saturation","Temps","Réinjection","Mix délai","Taille","Amortissement","Mix réverb.",
-        "Granulaire","Gel","Taille du grain","Durée","Hauteur","Position aléatoire","Largeur stéréo",
-        "Gain EQ 1","Gain EQ 2","Gain EQ 3","Gain EQ 4","Gain EQ 5","Gain EQ 6","Gain EQ 7","Gain EQ 8",
-        "Seuil compresseur","Ratio compresseur","Attaque compresseur","Relâchement compresseur","Gain compresseur","Sidechain compresseur",
-        "Vitesse chorus","Profondeur chorus","Mix chorus","Largeur chorus",
-        "Vitesse phaser","Profondeur phaser","Feedback phaser","Mix phaser",
-        "Vitesse flanger","Profondeur flanger","Feedback flanger","Mix flanger",
-        "Hauteur shimmer","Feedback shimmer","Mix shimmer","Bits crusher","Fréquence crusher","Mix crusher",
-        "Limiteur master","Seuil limiteur","Relâchement limiteur"};
-    static_assert(sizeof(labels)/sizeof(labels[0])==Count);
     for(auto d:knobs){
-        if(!d.id||(zoom&&d.x<1450))continue;
+        if(!d.id||(zoom&&d.x<1450)||(tab==4&&d.id>=Drive))continue;
         bool big=d.id<=Texture;
         int w=big?152:tab==0&&d.id<=Release?110:180;
         Box b(d.x-w/2,d.y+(big?58:33),w,27);
-        fill(g,b,back);text(g,b,String::fromUTF8(labels[d.id]),big?20.f:16.f,white,true);
+        fill(g,b,back);text(g,b,parameterLabel(d.id),big?20.f:16.f,white,true);
     }
  }
  void words(){
@@ -68,5 +67,5 @@
     curves=StringArray{tr("Naturelle","Natural"),tr("Douce","Soft"),tr("Dure","Hard"),tr("Fixe","Fixed")};
     sources=StringArray{"LFO 1",tr("Vélocité","Velocity"),tr("Molette","Mod wheel"),tr("Pression","Pressure")};
     targets=StringArray{tr("Coupure","Filter cutoff"),"Texture",tr("Hauteur","Pitch"),"Volume",tr("Panoramique","Pan")};
-    effects=StringArray{tr("Saturateur","Saturator"),tr("Délai ping-pong","Ping-Pong Delay"),tr("Réverbération","Reverb"),"EQ 8 bandes","Compresseur","Chorus","Phaser","Flanger","Shimmer","Bitcrusher"};
+    effects=StringArray{tr("Saturateur","Saturator"),tr("Délai ping-pong","Ping-Pong Delay"),tr("Réverbération","Reverb"),tr("EQ 8 bandes","8-Band EQ"),tr("Compresseur","Compressor"),"Chorus","Phaser","Flanger","Shimmer","Bitcrusher"};
  }

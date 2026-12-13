@@ -15,23 +15,44 @@ struct Mix {
         return std::sqrt((i&1?x:1-x)*(i&2?y:1-y));
     }
 };
+class OutputLimiter {
+    double rate = 44100, release = 0, ceiling = 1, gain = 1;
+    bool enabled = false;
+public:
+    void prepare(double sampleRate) { rate = sampleRate; reset(); }
+    void reset() { gain = 1; }
+    void update(const Settings& settings) {
+        enabled = settings.p[LimiterOn] >= .5f;
+        ceiling = std::pow(10., settings.p[LimiterThreshold] / 20.);
+        release = std::exp(-1000 / (rate * settings.p[LimiterRelease]));
+        if (!enabled) reset();
+    }
+    void process(float& left, float& right) {
+        if (!enabled) return;
+        const double peak = std::max(std::abs(left), std::abs(right));
+        const double target = peak > ceiling ? ceiling / peak : 1;
+        gain = target < gain ? target : target + release * (gain - target);
+        left = float(left * gain);
+        right = float(right * gain);
+    }
+};
 class Layers {
     float scratch[2][256]{},levels[4][2]{},targets[4][2]{};
     bool fresh=true;
     float smoothing=1;
-    float limiterGain=1;
-    double sampleRate=44100;
+    OutputLimiter limiter;
 public:
     std::array<Engine,4> part;
     Mix mix;
     void prepare(double rate){
-        sampleRate=rate;limiterGain=1;
+        limiter.prepare(rate);
         for(auto& e:part)e.prepare(rate);
         smoothing=float(1-std::exp(-1/(.005*rate)));
         fresh=true;
     }
-    void reset(){for(auto& e:part)e.reset();}
+    void reset(){limiter.reset();for(auto& e:part)e.reset();}
     void update(const Settings& global,bool offline){
+        limiter.update(global);
         bool solo=false;
         for(int i=0;i<4;i++)if(!part[i].bank.zones.empty()&&mix.layer[i].solo)solo=true;
         for(int i=0;i<4;i++){
@@ -73,16 +94,10 @@ public:
                     }
                 }
             }
-            const auto& cfg=part[0].cfg;
-            const bool limit=cfg.p[LimiterOn]>=.5f;
-            const float ceiling=std::pow(10.f,cfg.p[LimiterThreshold]/20.f);
-            const float release=float(std::exp(-1.0/(sampleRate*cfg.p[LimiterRelease]*.001)));
-            for(int j=0;j<count;j++){
-                float peak=std::max(std::abs(l[j]),std::abs(r[j]));
-                float wanted=limit&&peak>ceiling?ceiling/peak:1.f;
-                if(wanted<limiterGain)limiterGain=wanted;
-                else limiterGain=release*limiterGain+(1-release)*wanted;
-                l[j]=std::tanh(l[j]*limiterGain);r[j]=std::tanh(r[j]*limiterGain);
+            for (int j = 0; j < count; ++j) {
+                l[j] = std::tanh(l[j]);
+                r[j] = std::tanh(r[j]);
+                limiter.process(l[j],r[j]);
             }
             frames-=count;l+=count;r+=count;
         }

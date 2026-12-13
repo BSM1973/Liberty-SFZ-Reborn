@@ -1,151 +1,333 @@
 #pragma once
+#include "Parameters.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
+#include <limits>
 #include <vector>
 
 namespace reborn {
-// Allocation-free, stereo insert rack. All delay storage is prepared off the
-// audio thread; each processor remains warm while bypassed to avoid clicks.
-struct FxProcessor {
-    double sr=44100.0, phase[4]{};
-    std::array<std::vector<float>,2> delay, chorus, flange, shimmer;
-    std::array<std::array<std::vector<float>,4>,2> room;
-    int delayPos=0, roomPos=0, chorusPos=0, flangePos=0, shimmerPos=0, hold=0;
-    float held[2]{};
-    double compEnv=0, compLow[2]{}, phaserState[2][4]{}, flangerFb[2]{};
-    double eqX1[2][8]{},eqX2[2][8]{},eqY1[2][8]{},eqY2[2][8]{};
-    double b0[8]{},b1[8]{},b2[8]{},a1[8]{},a2[8]{};
-    void prepare(double rate) {
-        sr=std::max(8000.0,rate);
-        for(int c=0;c<2;c++){
-            delay[c].assign(size_t(sr*2.1)+8,0.f);
-            for(auto& line:room[c])line.assign(size_t(sr*1.8)+8,0.f);
-            chorus[c].assign(size_t(sr*.12)+8,0.f);
-            flange[c].assign(size_t(sr*.04)+8,0.f);
-            shimmer[c].assign(size_t(sr*.16)+8,0.f);
-        }
-        delayPos=roomPos=chorusPos=flangePos=shimmerPos=hold=0;
-        compEnv=0;compLow[0]=compLow[1]=0;std::fill(&phase[0],&phase[4],0.0);
-        for(auto& c:phaserState)std::fill(c,c+4,0.0);
-        for(auto& c:eqX1)std::fill(c,c+8,0.0);for(auto& c:eqX2)std::fill(c,c+8,0.0);
-        for(auto& c:eqY1)std::fill(c,c+8,0.0);for(auto& c:eqY2)std::fill(c,c+8,0.0);
-        std::fill(&flangerFb[0],&flangerFb[2],0.0);
+namespace fx {
+constexpr double twoPi = 6.2831853071795864769;
+using Stereo = std::array<double, 2>;
+constexpr std::array<double, 8> bandHz{45, 110, 260, 620, 1450, 3400, 7800, 15000};
+
+inline double blend(double dry, double wet, double mix) { return dry + mix * (wet - dry); }
+inline double sine(double phase) { return std::sin(twoPi * phase); }
+inline double wrap(double phase) { return phase - std::floor(phase); }
+inline double delayMs(double amount) { return 40.0 + 18.0 * amount; }
+
+// Cursor points at the next write. The fractional part interpolates toward the older sample.
+class DelayLine {
+    std::vector<std::array<float, 2>> data;
+    int cursor = 0, valid = 0;
+public:
+    void prepare(int maximumDelay) {
+        data.resize(std::max(2, maximumDelay) + 2);
+        clear();
     }
-    void update(const float* p,double rate) {
-        static constexpr double hz[8]={45,110,260,620,1450,3400,7800,15000};
-        const double nyquist=std::min(19000.0,rate*.45);
-        for(int i=0;i<8;i++){
-            double f=std::min(hz[i],nyquist),A=std::pow(10.0,p[39+i]/40.0),w=6.283185307179586*f/rate;
-            double alpha=std::sin(w)/(2.0*1.05),co=std::cos(w),a0=1+alpha/A;
-            b0[i]=(1+alpha*A)/a0;b1[i]=(-2*co)/a0;b2[i]=(1-alpha*A)/a0;
-            a1[i]=(-2*co)/a0;a2[i]=(1-alpha/A)/a0;
-        }
+    void clear() { cursor = valid = 0; }
+    double tap(int channel, double samples) const {
+        const int size = static_cast<int>(data.size());
+        const double time = std::clamp(samples, 1.0, double(size - 2));
+        const int whole = static_cast<int>(time);
+        if (whole > valid) return 0;
+        int a = cursor - whole;
+        if (a < 0) a += size;
+        const int b = a == 0 ? size - 1 : a - 1;
+        const double older = whole < valid ? data[b][channel] : 0;
+        return blend(data[a][channel], older, time - whole);
     }
-    static float read(const std::vector<float>& b,int pos,double back){
-        int n=int(b.size()),i=(pos-int(back)%n+n)%n,j=(i+1)%n;
-        float f=float(back-std::floor(back));return b[i]*(1-f)+b[j]*f;
-    }
-    void process(double& l,double& r,const float* p,const bool* enabled,const int* order) {
-        double x[2]={l,r};
-        for(int slot=0;slot<10;slot++){
-            int id=order[slot];if(id<0||id>=10||!enabled[id])continue;
-            double inL=x[0],inR=x[1],wetL=inL,wetR=inR;
-            switch(id){
-            case 0:{ // Saturator, with a tilt-dependent asymmetric colour.
-                double drive=1+10*p[23]*.01,tilt=(p[24]-50)*.004,m=p[25]*.01;
-                wetL=std::tanh(inL*drive*std::exp(tilt));wetR=std::tanh(inR*drive*std::exp(-tilt));
-                x[0]=inL*(1-m)+wetL*m;x[1]=inR*(1-m)+wetR*m;break;
-            }
-            case 1:{ // Cross-fed ping-pong delay.
-                int n=int(delay[0].size());double ms=40+1800*p[26]*.01;
-                double d=std::clamp(ms*.001*sr,1.0,double(n-2)),fb=std::min(.92,p[27]*.01),mix=p[28]*.01;
-                wetL=read(delay[0],delayPos,d);wetR=read(delay[1],delayPos,d);
-                delay[0][delayPos]=float(inL+wetR*fb);delay[1][delayPos]=float(inR+wetL*fb);
-                x[0]=inL*(1-mix)+wetL*mix;x[1]=inR*(1-mix)+wetR*mix;
-                delayPos=(delayPos+1)%n;break;
-            }
-            case 2:{ // Four decorrelated feedback taps form a compact room tail.
-                int n=int(room[0][0].size());double size=(.025+1.35*p[29]*.01)*(.5+p[3]*.01),damp=.05+.9*p[30]*.01,mix=p[31]*.01*(.5+p[3]*.01);
-                double dl=0,dr=0;const double ratio[4]={.71,.89,1.07,1.31};
-                for(int k=0;k<4;k++){
-                    int back=std::max(1,int(sr*size*ratio[k]));
-                    int at=(roomPos+n-back%n)%n;
-                    double a=room[0][k][at],b=room[1][k][at];
-                    room[0][k][roomPos]=float(inL*.24+(a*(1-damp)+b*damp)*.72);
-                    room[1][k][roomPos]=float(inR*.24+(b*(1-damp)+a*damp)*.72);
-                    dl+=a*.25;dr+=b*.25;
-                }
-                roomPos=(roomPos+1)%n;
-                x[0]=inL*(1-mix)+dl*mix;x[1]=inR*(1-mix)+dr*mix;break;
-            }
-            case 3:{
-                for(int c=0;c<2;c++)for(int k=0;k<8;k++){
-                    double v=b0[k]*x[c]+b1[k]*eqX1[c][k]+b2[k]*eqX2[c][k]-a1[k]*eqY1[c][k]-a2[k]*eqY2[c][k];
-                    eqX2[c][k]=eqX1[c][k];eqX1[c][k]=x[c];eqY2[c][k]=eqY1[c][k];eqY1[c][k]=v;x[c]=v;
-                }break;
-            }
-            case 4:{
-                double lowL=compLow[0],lowR=compLow[1];
-                double coef=1-std::exp(-6.283185307179586*120.0/sr);
-                lowL+=(inL-lowL)*coef;lowR+=(inR-lowR)*coef;
-                compLow[0]=lowL;compLow[1]=lowR;
-                double full=std::max(std::abs(inL),std::abs(inR));
-                double high=std::max(std::abs(inL-lowL),std::abs(inR-lowR));
-                double detector=full*(1-p[52]*.01)+high*p[52]*.01;
-                double atk=std::exp(-1.0/(sr*p[49]*.001)),rel=std::exp(-1.0/(sr*p[50]*.001));
-                compEnv=(detector>compEnv?atk:rel)*compEnv+(1-(detector>compEnv?atk:rel))*detector;
-                double db=20*std::log10(std::max(compEnv,1e-8)),over=std::max(0.0,db-p[47]);
-                double reduction=over*(1-1/std::max(1.f,p[48]));double gain=std::pow(10.0,(p[51]-reduction)*.05);
-                x[0]*=gain;x[1]*=gain;break;
-            }
-            case 5:{
-                int n=int(chorus[0].size());double rate=.05+9.95*p[53]*.01,depth=p[54]*.01,mix=p[55]*.01,width=p[56]*.01;
-                phase[0]+=rate/sr;if(phase[0]>=1)phase[0]-=1;
-                double a=std::sin(6.283185307179586*phase[0]),b=std::sin(6.283185307179586*(phase[0]+width*.25));
-                chorus[0][chorusPos]=float(inL);chorus[1][chorusPos]=float(inR);
-                wetL=read(chorus[0],chorusPos,sr*(.012+.009*depth*a));wetR=read(chorus[1],chorusPos,sr*(.012+.009*depth*b));
-                x[0]=inL*(1-mix)+wetL*mix;x[1]=inR*(1-mix)+wetR*mix;chorusPos=(chorusPos+1)%n;break;
-            }
-            case 6:{
-                double rate=.05+4.95*p[57]*.01,depth=.15+.78*p[58]*.01,fb=p[59]*.01,mix=p[60]*.01;
-                phase[1]+=rate/sr;if(phase[1]>=1)phase[1]-=1;
-                double f=.08+.82*(.5+.5*std::sin(6.283185307179586*phase[1]));
-                for(int c=0;c<2;c++){double v=x[c]+phaserState[c][3]*fb;for(int k=0;k<4;k++){double y=-f*v+phaserState[c][k];phaserState[c][k]=v+f*y;v=y;}wetL=c?wetL:v;wetR=c?v:wetR;}
-                x[0]=inL*(1-mix)+wetL*mix;x[1]=inR*(1-mix)+wetR*mix;break;
-            }
-            case 7:{
-                int n=int(flange[0].size());double rate=.05+4.95*p[61]*.01,depth=p[62]*.01,fb=p[63]*.01,mix=p[64]*.01;
-                phase[2]+=rate/sr;if(phase[2]>=1)phase[2]-=1;
-                flange[0][flangePos]=float(inL+flangerFb[0]*fb);flange[1][flangePos]=float(inR+flangerFb[1]*fb);
-                wetL=read(flange[0],flangePos,sr*(.001+.008*depth*(.5+.5*std::sin(6.283185307179586*phase[2]))));
-                wetR=read(flange[1],flangePos,sr*(.001+.008*depth*(.5+.5*std::sin(6.283185307179586*(phase[2]+.25)))));
-                flangerFb[0]=wetL;flangerFb[1]=wetR;x[0]=inL*(1-mix)+wetL*mix;x[1]=inR*(1-mix)+wetR*mix;flangePos=(flangePos+1)%n;break;
-            }
-            case 8:{ // Dual-head, crossfaded pitch-shift feedback for shimmer.
-                int n=int(shimmer[0].size());
-                double ratio=std::pow(2.0,p[65]/12.0),window=.09;
-                double span=std::min(double(n)*.42,window*std::abs(ratio-1.0)*sr);
-                phase[3]+=std::max(.00001,std::abs(ratio-1.0))/(window*sr);
-                phase[3]-=std::floor(phase[3]);
-                double q=phase[3],w=q<.5?q*2:(1-q)*2;
-                double d1=std::max(2.0,2.0+span*q),d2=std::max(2.0,2.0+span*(q<.5?q+.5:q-.5));
-                shimmer[0][shimmerPos]=float(inL+held[0]*p[66]*.01);
-                shimmer[1][shimmerPos]=float(inR+held[1]*p[66]*.01);
-                wetL=read(shimmer[0],shimmerPos,d1)*w+read(shimmer[0],shimmerPos,d2)*(1-w);
-                wetR=read(shimmer[1],shimmerPos,d1)*w+read(shimmer[1],shimmerPos,d2)*(1-w);
-                held[0]=float(wetL);held[1]=float(wetR);
-                double mix=p[67]*.01;x[0]=inL*(1-mix)+wetL*mix;x[1]=inR*(1-mix)+wetR*mix;
-                shimmerPos=(shimmerPos+1)%n;break;
-            }
-            case 9:{
-                int n=int(shimmer[0].size());int bits=int(p[68]),step=std::max(1,int(101-p[69]));
-                if(hold++%step==0){double q=std::pow(2.0,bits-1);held[0]=float(std::round(inL*q)/q);held[1]=float(std::round(inR*q)/q);}
-                double mix=p[70]*.01;x[0]=inL*(1-mix)+held[0]*mix;x[1]=inR*(1-mix)+held[1]*mix;
-                shimmer[0][shimmerPos]=float(x[0]);shimmer[1][shimmerPos]=float(x[1]);shimmerPos=(shimmerPos+1)%n;break;
-            }
-            }
-        }
+    void write(const Stereo& input) {
+        data[cursor] = {float(input[0]), float(input[1])};
+        const int size = static_cast<int>(data.size());
+        if (++cursor == size) cursor = 0;
+        if (valid < size) ++valid;
     }
 };
-}
+
+struct Bell {
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+    static Bell at(double frequency, double db, double rate) {
+        const double omega = twoPi * std::min(frequency, .45 * rate) / rate;
+        const double amplitude = std::pow(10.0, db / 40.0);
+        const double alpha = std::sin(omega) / (2 * 1.05);
+        const double norm = 1 / (1 + alpha / amplitude);
+        const double centre = -2 * std::cos(omega) * norm;
+        return {(1 + alpha * amplitude) * norm, centre, (1 - alpha * amplitude) * norm,
+                centre, (1 - alpha / amplitude) * norm};
+    }
+    double magnitude(std::complex<double> z) const {
+        return std::abs((b0 + z * (b1 + z * b2)) / (1.0 + z * (a1 + z * a2)));
+    }
+};
+
+class Room {
+    static constexpr int combs = 4;
+    std::array<DelayLine, combs> lines;
+    std::array<Stereo, combs> lows{}, taps{};
+    std::array<DelayLine, 2> diffusers;
+    std::array<Stereo, 2> diffusionTaps{};
+    double feedback = 0, damp = 0;
+public:
+    void prepare(double rate) {
+        for (auto& line : lines) line.prepare(int(std::ceil(.13 * rate)));
+        for (auto& line : diffusers) line.prepare(int(std::ceil(.009 * rate)));
+        diffusionTaps = {{{rate * .0047, rate * .0053}, {rate * .0073, rate * .0067}}};
+        clear();
+    }
+    void clear() {
+        for (auto& line : lines) line.clear();
+        for (auto& line : diffusers) line.clear();
+        lows = {};
+    }
+    void update(double size, double damping, double rate) {
+        constexpr std::array<double, combs> times{.0227, .0301, .0393, .0491};
+        for (int i = 0; i < combs; ++i) {
+            double left = times[i] * (.6 + 1.8 * size) * rate;
+            taps[i] = {left, left + (.0008 + i * .00029) * rate};
+        }
+        feedback = .54 + .39 * size;
+        // A one-pole filter in the feedback loop shortens the high-frequency tail.
+        damp = 1 - std::exp(-twoPi * (1500 + 15000 * (1 - damping) * (1 - damping)) / rate);
+    }
+    Stereo process(const Stereo& input) {
+        Stereo out{};
+        for (int k = 0; k < combs; ++k) {
+            Stereo next{};
+            for (int c = 0; c < 2; ++c) {
+                const double delayed = lines[k].tap(c, taps[k][c]);
+                lows[k][c] += damp * (delayed - lows[k][c]);
+                next[c] = input[c] + feedback * lows[k][c];
+                out[c] += .22 * delayed;
+            }
+            lines[k].write(next);
+        }
+        for (int i = 0; i < 2; ++i) {
+            Stereo next{};
+            for (int c = 0; c < 2; ++c) {
+                const double delayed = diffusers[i].tap(c, diffusionTaps[i][c]);
+                next[c] = out[c] + .5 * delayed;
+                out[c] = delayed - .5 * next[c];
+            }
+            diffusers[i].write(next);
+        }
+        return out;
+    }
+};
+} // namespace fx
+
+class FxProcessor {
+    using Frame = fx::Stereo;
+    std::array<int, FxCount> active{};
+    std::array<bool, FxCount> wasOn{};
+    int activeCount = 0;
+    double rate = 44100;
+    std::array<double, FxCount> mix{};
+    fx::DelayLine delay, chorus, flange, shimmer;
+    fx::Room room;
+    Frame tone{}, detectLow{}, phaseFeedback{}, held{};
+    std::array<std::array<double, 4>, 2> allpass{};
+    std::array<fx::Bell, 8> bells;
+    std::array<float, 8> lastGain{};
+    std::array<std::array<Frame, 8>, 2> eqState{};
+    double drive = 1, tilt = 0, tonePole = 0, echoFrames = 1, echoFb = 0;
+    double attack = 0, release = 0, threshold = 1, slope = 0, makeup = 1, sidechain = 0, detectorPole = 0, envelope = 0;
+    double chorusPhase = 0, chorusStep = 0, chorusDepth = 0, width = 0;
+    double phaserPhase = 0, phaserStep = 0, phaserDepth = 0, phaserFb = 0;
+    double flangePhase = 0, flangeStep = 0, flangeDepth = 0, flangeFb = 0;
+    double shimmerPhase = 0, shimmerStep = 0, shimmerSpan = 0, shimmerFb = 0;
+    int crushRemaining = 0, crushPeriod = 1;
+    double crushScale = 1;
+
+    void clearEffect(int id) {
+        switch (id) {
+            case FxSaturator: tone = {}; break;
+            case FxDelay: delay.clear(); break;
+            case FxReverb: room.clear(); break;
+            case FxEq: eqState = {}; break;
+            case FxCompressor: detectLow = {}; envelope = 0; break;
+            case FxChorus: chorus.clear(); chorusPhase = 0; break;
+            case FxPhaser: allpass = {}; phaseFeedback = {}; phaserPhase = 0; break;
+            case FxFlanger: flange.clear(); flangePhase = 0; break;
+            case FxShimmer: shimmer.clear(); shimmerPhase = 0; break;
+            case FxCrusher: held = {}; crushRemaining = 0; break;
+        }
+    }
+
+    Frame wet(int id, const Frame& in) {
+        Frame out{};
+        switch (id) {
+            case FxSaturator:
+                for (int c = 0; c < 2; ++c) {
+                    tone[c] += tonePole * (in[c] - tone[c]);
+                    out[c] = std::tanh(drive * (in[c] + tilt * (in[c] - 2 * tone[c])));
+                }
+                break;
+            case FxDelay: {
+                out = {delay.tap(0, echoFrames), delay.tap(1, echoFrames)};
+                const double mid = .5 * (in[0] + in[1]);
+                const double side = .5 * (in[1] - in[0]);
+                delay.write({mid + echoFb * out[1], side + echoFb * out[0]});
+                break;
+            }
+            case FxReverb: return room.process(in);
+            case FxEq:
+                out = in;
+                for (size_t k = 0; k < bells.size(); ++k) {
+                    const auto& b = bells[k];
+                    for (int c = 0; c < 2; ++c) {
+                        auto& state = eqState[c][k];
+                        const double input = out[c];
+                        out[c] = b.b0 * input + state[0];
+                        state[0] = b.b1 * input - b.a1 * out[c] + state[1];
+                        state[1] = b.b2 * input - b.a2 * out[c];
+                    }
+                }
+                break;
+            case FxCompressor: {
+                double full = 0, filtered = 0;
+                for (int c = 0; c < 2; ++c) {
+                    detectLow[c] += detectorPole * (in[c] - detectLow[c]);
+                    full = std::max(full, std::abs(in[c]));
+                    filtered = std::max(filtered, std::abs(in[c] - detectLow[c]));
+                }
+                const double peak = fx::blend(full, filtered, sidechain);
+                envelope = fx::blend(peak, envelope, peak > envelope ? attack : release);
+                const double gain = makeup * (envelope > threshold ? std::pow(threshold / envelope, slope) : 1);
+                out = {in[0] * gain, in[1] * gain};
+                break;
+            }
+            case FxChorus:
+                for (int c = 0; c < 2; ++c)
+                    out[c] = chorus.tap(c, rate * (.012 + .009 * chorusDepth * fx::sine(chorusPhase + c * width)));
+                chorus.write(in);
+                chorusPhase = fx::wrap(chorusPhase + chorusStep);
+                break;
+            case FxPhaser: {
+                const double coeff = .49 + .41 * phaserDepth * fx::sine(phaserPhase);
+                for (int c = 0; c < 2; ++c) {
+                    double stage = in[c] + phaserFb * phaseFeedback[c];
+                    for (double& memory : allpass[c]) {
+                        const double next = memory - coeff * stage;
+                        memory = stage + coeff * next;
+                        stage = next;
+                    }
+                    out[c] = phaseFeedback[c] = stage;
+                }
+                phaserPhase = fx::wrap(phaserPhase + phaserStep);
+                break;
+            }
+            case FxFlanger:
+                for (int c = 0; c < 2; ++c) {
+                    const double lfo = .5 + .5 * fx::sine(flangePhase + c * .25);
+                    out[c] = flange.tap(c, rate * (.001 + .008 * flangeDepth * lfo));
+                }
+                flange.write({in[0] + flangeFb * out[0], in[1] + flangeFb * out[1]});
+                flangePhase = fx::wrap(flangePhase + flangeStep);
+                break;
+            case FxShimmer: {
+                // A shrinking delay reads faster than real time. The second head covers each wrap.
+                const double second = fx::wrap(shimmerPhase + .5);
+                const double weight = 1 - std::abs(2 * shimmerPhase - 1);
+                const double firstTap = 2 + (1 - shimmerPhase) * shimmerSpan;
+                const double secondTap = 2 + (1 - second) * shimmerSpan;
+                for (int c = 0; c < 2; ++c) {
+                    out[c] = fx::blend(shimmer.tap(c, secondTap), shimmer.tap(c, firstTap), weight);
+                }
+                shimmer.write({in[0] + shimmerFb * out[0], in[1] + shimmerFb * out[1]});
+                shimmerPhase = fx::wrap(shimmerPhase + shimmerStep);
+                break;
+            }
+            case FxCrusher:
+                if (crushRemaining == 0) {
+                    for (int c = 0; c < 2; ++c) held[c] = std::round(in[c] * crushScale) / crushScale;
+                    crushRemaining = crushPeriod;
+                }
+                --crushRemaining;
+                return held;
+        }
+        return out;
+    }
+
+public:
+    void prepare(double sampleRate) {
+        rate = std::max(1000.0, sampleRate);
+        delay.prepare(int(std::ceil(1.85 * rate)));
+        chorus.prepare(int(std::ceil(.023 * rate)));
+        flange.prepare(int(std::ceil(.010 * rate)));
+        shimmerSpan = .09 * rate;
+        shimmer.prepare(int(std::ceil(shimmerSpan)) + 3);
+        room.prepare(rate);
+        tonePole = 1 - std::exp(-fx::twoPi * 950 / rate);
+        detectorPole = 1 - std::exp(-fx::twoPi * 120 / rate);
+        lastGain.fill(std::numeric_limits<float>::quiet_NaN());
+        reset();
+    }
+    void reset() {
+        for (int id = 0; id < FxCount; ++id) clearEffect(id);
+        wasOn.fill(false);
+        activeCount = 0;
+    }
+    void update(const float* p, const bool* enabled, const int* order) {
+        activeCount = 0;
+        for (int slot = 0; slot < FxCount; ++slot) {
+            const int id = order[slot];
+            if (enabled[id]) active[activeCount++] = id;
+            else if (wasOn[id]) clearEffect(id);
+            wasOn[id] = enabled[id];
+        }
+        mix = {p[Wet] * .01, p[Echo] * .01, std::clamp(p[Room] * .01 * (.5 + p[Space] * .01), 0., 1.),
+               1., 1., p[ChorusMix] * .01, p[PhaserMix] * .01, p[FlangerMix] * .01,
+               p[ShimmerMix] * .01, p[CrusherMix] * .01};
+        drive = 1 + .1 * p[Drive];
+        tilt = (p[Tilt] - 50) * .017;
+        echoFrames = rate * fx::delayMs(p[Time]) * .001;
+        echoFb = std::min(.92, p[Feedback] * .01);
+        if (enabled[FxReverb]) room.update(p[Size] * .01, p[Damping] * .01, rate);
+        if (enabled[FxEq]) for (size_t i = 0; i < bells.size(); ++i) {
+            if (lastGain[i] != p[EqGain0 + i]) {
+                lastGain[i] = p[EqGain0 + i];
+                bells[i] = fx::Bell::at(fx::bandHz[i], lastGain[i], rate);
+            }
+        }
+        if (enabled[FxCompressor]) {
+            attack = std::exp(-1000 / (rate * p[CompAttack]));
+            release = std::exp(-1000 / (rate * p[CompRelease]));
+            threshold = std::pow(10., p[CompThreshold] * .05);
+            slope = 1 - 1 / double(p[CompRatio]);
+            makeup = std::pow(10., p[CompMakeup] * .05);
+            sidechain = p[CompSidechain] * .01;
+        }
+        chorusStep = p[ChorusRate] / rate;
+        chorusDepth = p[ChorusDepth] * .01;
+        width = p[ChorusWidth] * .0025;
+        phaserStep = p[PhaserRate] / rate;
+        phaserDepth = p[PhaserDepth] * .01;
+        phaserFb = p[PhaserFeedback] * .01;
+        flangeStep = p[FlangerRate] / rate;
+        flangeDepth = p[FlangerDepth] * .01;
+        flangeFb = p[FlangerFeedback] * .01;
+        if (enabled[FxShimmer]) {
+            shimmerStep = (std::exp2(p[ShimmerPitch] / 12.) - 1) / shimmerSpan;
+            shimmerFb = std::min(.95, p[ShimmerFeedback] * .01);
+        }
+        if (enabled[FxCrusher]) {
+            crushPeriod = std::max(1, 101 - int(std::lround(p[CrusherRate])));
+            crushRemaining = std::min(crushRemaining, crushPeriod - 1);
+            crushScale = std::ldexp(1., int(std::lround(p[CrusherBits])) - 1);
+        }
+    }
+    void process(double& left, double& right) {
+        Frame signal{left, right};
+        for (int slot = 0; slot < activeCount; ++slot) {
+            const int id = active[slot];
+            const Frame processed = wet(id, signal);
+            for (int c = 0; c < 2; ++c) signal[c] = fx::blend(signal[c], processed[c], mix[id]);
+        }
+        left = signal[0];
+        right = signal[1];
+    }
+};
+} // namespace reborn

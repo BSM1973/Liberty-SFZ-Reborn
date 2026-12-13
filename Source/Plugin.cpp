@@ -4,6 +4,7 @@
 #include "Layers.h"
 #include "MidiTools.h"
 #include "DiskFiles.h"
+#include "OutputSpectrum.h"
 using namespace juce;
 namespace reborn {
 const StringArray names{"Aurora Felt","Glass Atlas","Nocturne Air","Signal Bloom","Sub Meridian"};
@@ -11,6 +12,7 @@ const StringArray cats{"FELT PIANO","GRANULAR TEXTURE","ATMOSPHERIC PAD","HYBRID
 class Plugin final: public AudioProcessor {
 public:
  Layers rack;
+ SpectrumTap outputTap;
  Pattern pattern,publishedPattern;
  MidiTools player;
  std::atomic<int> playingStep{-1},hostTempo{0};
@@ -169,7 +171,7 @@ public:
  const String getProgramName(int)override{return {};}
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
- void prepareToPlay(double fs,int)override{player=MidiTools{};rack.prepare(fs);}
+ void prepareToPlay(double fs,int)override{player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);}
  void releaseResources()override{rack.reset();player.clear();}
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
@@ -210,7 +212,9 @@ public:
             else if(m.isAftertouch())e.pressure=m.getAfterTouchValue()/127.;
         }
     }
-    render(n);publishGrains();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
+    render(n);
+    if (n > 0) outputTap.push(out.getReadPointer(0),out.getReadPointer(1),n);
+    publishGrains();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset){

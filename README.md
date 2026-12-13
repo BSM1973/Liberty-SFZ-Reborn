@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.1, JUCE et C++17.
+
+## Rack d’effets en version 0.7.1
+
+Ouvrir **Effets 05**. La vue d’ensemble reprend les trois rangées de la façade. Chaque rangée donne accès au bouton marche/arrêt, à trois potentiomètres et aux deux flèches qui déplacent l’insert dans la chaîne. Les flèches du bas parcourent les dix emplacements. Cliquer sur le **nom d’un effet** ouvre tous ses réglages. **Sortie master** ouvre le limiteur placé après le mélange des quatre couches.
+
+Dans la vue détaillée, jouer une note pour voir le spectre de sortie en cyan. L’analyse prend le niveau le plus fort des deux canaux pour chaque fréquence. Dans l’EQ, la courbe violette montre la réponse combinée des huit filtres. Déplacer un point verticalement règle le gain de sa bande de −12 à +12 dB. Un double-clic remet la bande à 0 dB. Les sessions et les fichiers .reborn rappellent les réglages, l’ordre et l’activation des inserts.
+
+Le chorus, le phaser et le flanger oscillent à la fréquence indiquée en hertz. La profondeur du phaser détermine l’amplitude du balayage. Le shimmer transpose de 0 à +12 demi-tons. Ces corrections peuvent modifier le son d’un preset créé en 0.7.0 avec ces effets activés.
 
 ## Sample Lab 02 en version 0.6.0
 

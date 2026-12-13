@@ -10,6 +10,80 @@ struct TestClock final:juce::AudioPlayHead {
     }
 };
 struct EditorTest {
+    static bool screenshot(Editor& editor,const File& dir,const String& name) {
+        if (dir == File{}) return true;
+        if (dir.createDirectory().failed()) return false;
+        const auto image=editor.createComponentSnapshot(editor.getLocalBounds());
+        FileOutputStream stream(dir.getChildFile(name+".png"));
+        if (!stream.openedOk() || !stream.setPosition(0) || stream.truncate().failed()) return false;
+        return PNGImageFormat().writeImageToStream(image,stream);
+    }
+    static bool fx(const File& previews) {
+        Plugin proc;
+        proc.prepareToPlay(48000,512);
+        Editor editor(proc);
+        editor.setSize(1866,1252);
+        auto mouse=[&](Point<int> start,Point<int> end,int clicks=1) {
+            const auto time=juce::Time::getCurrentTime();
+            const auto down=start.toFloat()*editor.scale();
+            const auto moved=end.toFloat()*editor.scale();
+            auto event=[&](Point<float> pt,bool dragging) {
+                return MouseEvent(Desktop::getInstance().getMainMouseSource(),pt,ModifierKeys::leftButtonModifier,
+                                  1,0,0,0,0,&editor,&editor,time,down,time,clicks,dragging);
+            };
+            editor.mouseDown(event(down,false));
+            if (start!=end) editor.mouseDrag(event(moved,true));
+            editor.mouseUp(event(moved,start!=end));
+        };
+        auto click=[&](Point<int> point){mouse(point,point);};
+        click({1040,176});
+        if(editor.tab!=4 || editor.fxSelected!=-1) return false;
+        if(!screenshot(editor,previews,"FX-01-Francais")) return false;
+        click({1750,177});
+        if(proc.french || editor.effects[FxCompressor]!="Compressor") return false;
+        if(!screenshot(editor,previews,"FX-02-English")) return false;
+        click(editor.cardPower(1).getCentre());
+        if(!proc.published.fx[FxDelay]) return false;
+        click(editor.cardMove(2,1).getCentre());
+        if(editor.fxPage!=1 || proc.published.order[3]!=FxReverb || proc.published.order[2]!=FxEq) return false;
+        click(editor.cardMove(0,-1).getCentre());
+        if(editor.fxPage!=0 || proc.published.order[3]!=FxEq) return false;
+        click(editor.pageMove(1).getCentre());
+        click(editor.cardName(0).getCentre());
+        if(editor.fxSelected!=FxEq) return false;
+        click(editor.detailPower().getCentre());
+        if(!proc.published.fx[FxEq]) return false;
+        const auto graph=editor.spectrumBox();
+        const int x=editor.bandX(3), top=graph.getY()+graph.getHeight()/4;
+        mouse({x,graph.getCentreY()},{x,top});
+        if(std::abs(editor.val(EqGain3)-6)>.2 || editor.drag!=-1) return false;
+        mouse({x,top},{x,top},2);
+        if(editor.val(EqGain3)!=0) return false;
+        mouse({editor.bandX(1),graph.getCentreY()},{editor.bandX(1),top});
+        mouse({editor.bandX(5),graph.getCentreY()},{editor.bandX(5),graph.getCentreY()+30});
+        click({1610,176});
+        editor.spectrum.update(proc.outputTap,0);
+        AudioBuffer<float> audio(2,512);
+        MidiBuffer notes;
+        int n=0;
+        for (int key : {48,55,60,64}) notes.addEvent(MidiMessage::noteOn(1,key,.85f),n++);
+        for(int block=0;block<16;++block) {
+            proc.processBlock(audio,notes);
+            editor.spectrum.update(proc.outputTap,block*11.);
+        }
+        if (*std::max_element(editor.spectrum.levels.begin(),editor.spectrum.levels.end())<=-65) return false;
+        if(!screenshot(editor,previews,"FX-03-Egaliseur")) return false;
+        click(editor.chainButton().getCentre());
+        click(editor.pageMove(1).getCentre());
+        click(editor.pageMove(1).getCentre());
+        if(editor.fxPage!=3) return false;
+        click(editor.cardName(0).getCentre());
+        if(editor.fxSelected!=FxCrusher) return false;
+        click(editor.chainButton().getCentre());
+        click(editor.outputButton().getCentre());
+        click(editor.detailPower().getCentre());
+        return editor.fxSelected==FxCount && editor.val(LimiterOn)==0;
+    }
     static bool run(Plugin& proc){
         Editor editor(proc);
         for(bool fr:{true,false}){
@@ -31,12 +105,52 @@ static bool waitLoad(Plugin& p){
     }
     return false;
 }
+static bool legacyFx() {
+    Plugin p;
+    XmlElement xml("Reborn");
+    xml.setAttribute("bank",names[0]);
+    xml.setAttribute("options","0 0 0 32 0 0 0 0 0 2 2 1 0 0 1 1 0 0 36 1 1 1 22 1 0 0 36 1 0 0 36 1");
+    MemoryBlock data;
+    AudioProcessor::copyXmlToBinary(xml,data);
+    p.readState(data.getData(),int(data.getSize()),true);
+    if (!waitLoad(p) || p.settings.order[0]!=FxReverb || p.settings.order[1]!=FxSaturator
+        || p.settings.order[2]!=FxDelay || !p.settings.fx[FxSaturator]
+        || p.settings.fx[FxDelay] || !p.settings.fx[FxReverb]) return false;
+    for (int i=3;i<FxCount;++i)
+        if (p.settings.order[i]!=i || p.settings.fx[i]) return false;
+    return true;
+}
+static bool stereoSpectrum() {
+    SpectrumTap tap;
+    SpectrumView view;
+    tap.prepare(48000);
+    view.update(tap,0);
+    std::array<float,128> left{},right{};
+    for (int offset=0;offset<SpectrumTap::length;offset+=128) {
+        for (int i=0;i<128;++i) {
+            left[i]=float(.25*std::sin(fx::twoPi*1500*(offset+i)/48000.));
+            right[i]=-left[i];
+        }
+        tap.push(left.data(),right.data(),128);
+    }
+    view.update(tap,50);
+    const auto peak=std::max_element(view.levels.begin(),view.levels.end());
+    const double hz=view.frequency((peak-view.levels.begin()+.5)/view.levels.size());
+    if (std::abs(*peak+12.04f)>.5f || hz<1350 || hz>1650) return false;
+    left.fill(0);right.fill(0);
+    for (int i=0;i<SpectrumTap::length;i+=128) tap.push(left.data(),right.data(),128);
+    view.update(tap,100);
+    return *std::max_element(view.levels.begin(),view.levels.end())==-72;
+}
 }
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
-    CHECK(argc==2);
+    CHECK(argc==2 || argc==3);
+    CHECK(legacyFx());
+    CHECK(stereoSpectrum());
+    CHECK(EditorTest::fx(argc==3?File(String::fromUTF8(argv[2])):File{}));
     File examples(String::fromUTF8(argv[1]));
     MemoryBlock preset,session;
     Plugin::Paths paths{names[0],examples.getChildFile("GlassKeys.sfz").getFullPathName(),
@@ -49,6 +163,9 @@ int main(int argc,char** argv){
         src->mix.layer[1].lo=40;src->mix.layer[2].db=-4.5f;src->mix.layer[3].cents=7;
         src->mix.morph=true;src->xy[0]->setValueNotifyingHost(.3f);
         src->settings.loop=true;src->french=false;
+        std::swap(src->settings.order[1],src->settings.order[9]);
+        src->settings.fx[FxCrusher]=true;src->settings.fx[FxReverb]=false;
+        src->params[PhaserRate]->setValueNotifyingHost(src->params[PhaserRate]->convertTo0to1(2.5f));
         src->pattern.length=32;src->pattern.steps[31]={false,-7,65};
         src->params[GranularOn]->setValueNotifyingHost(1);
         src->params[Stretch]->setValueNotifyingHost(src->params[Stretch]->convertTo0to1(175.f));
@@ -59,6 +176,9 @@ int main(int argc,char** argv){
     auto& p=*dest;p.prepareToPlay(48000,512);
     p.readState(preset.getData(),int(preset.getSize()),true);
     CHECK(waitLoad(p)&&p.paths==paths&&p.french&&p.mix.morph&&p.settings.loop);
+    CHECK(p.settings.order[1]==FxCrusher && p.settings.order[9]==FxDelay);
+    CHECK(p.settings.fx[FxCrusher] && !p.settings.fx[FxReverb]);
+    CHECK(std::abs(p.params[PhaserRate]->convertFrom0to1(p.params[PhaserRate]->getValue())-2.5f)<.001f);
     CHECK(p.pattern.length==32&&!p.pattern.steps[31].active&&p.pattern.steps[31].pitch==-7&&p.pattern.steps[31].velocity==65);
     CHECK(p.mix.layer[1].lo==40&&p.mix.layer[2].db==-4.5f&&p.mix.layer[3].cents==7);
     CHECK(std::abs(p.xy[0]->getValue()-.3f)<.001f);
@@ -91,5 +211,5 @@ int main(int argc,char** argv){
     auto invalid=paths;invalid[0]=names[1];invalid[3]=examples.getChildFile("Missing.sfz").getFullPathName();
     p.loadSet(invalid,std::make_shared<Plugin::Recall>());
     CHECK(!waitLoad(p)&&p.paths==paths&&p.mix.morph&&p.requested==paths);
-    std::cout<<"Preset/session restore, MIDI, 28 page renders and missing file recovery OK\n";
+    std::cout<<"Preset/session restore, MIDI, native FX controls, stereo spectrum, page renders and missing file recovery OK\n";
 }

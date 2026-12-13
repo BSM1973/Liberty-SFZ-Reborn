@@ -3,41 +3,6 @@
 #include "FxRack.h"
 #include <array>
 namespace reborn {
-enum Param { Master,Character,Motion,Space,Texture,Attack,Decay,Sustain,Release,Cutoff,Resonance,
- Start,End,Fade,Transpose,Rate,Depth,Phase,Lag,Sensitivity,Pressure,Bend,Glide,
- Drive,Tilt,Wet,Time,Feedback,Echo,Size,Damping,Room,GranularOn,GrainFreeze,GrainSize,Stretch,GrainPitch,Scatter,Spread,
- EqGain0,EqGain1,EqGain2,EqGain3,EqGain4,EqGain5,EqGain6,EqGain7,
- CompThreshold,CompRatio,CompAttack,CompRelease,CompMakeup,CompSidechain,
- ChorusRate,ChorusDepth,ChorusMix,ChorusWidth,
- PhaserRate,PhaserDepth,PhaserFeedback,PhaserMix,
- FlangerRate,FlangerDepth,FlangerFeedback,FlangerMix,
- ShimmerPitch,ShimmerFeedback,ShimmerMix,
- CrusherBits,CrusherRate,CrusherMix,
- LimiterOn,LimiterThreshold,LimiterRelease,Count };
-enum FxId { FxSaturator=0,FxDelay,FxReverb,FxEq,FxCompressor,FxChorus,FxPhaser,FxFlanger,FxShimmer,FxCrusher,FxCount };
-struct Spec {const char* name; float min,max,def;};
-constexpr Spec specs[]={
- {"Master",-60,12,0},{"Character",0,100,64},{"Motion",0,100,38},{"Space",0,100,52},{"Texture",0,100,26},
- {"Attack",0,5000,24},{"Decay",1,5000,370},{"Sustain",0,100,72},{"Release",1,8000,1160},
- {"Cutoff",30,20000,3810},{"Resonance",0,100,24},{"Start",0,99,0},{"End",1,100,100},
- {"Fade out",0,2000,60},{"Transpose",-36,36,0},{"Rate",.05,20,2},{"Depth",0,100,48},{"Phase",0,360,0},
- {"Lag",0,1000,60},{"Sensitivity",0,100,72},{"Pressure",0,100,48},{"Bend range",1,48,24},
- {"Glide",0,1000,30},{"Saturator drive",0,100,30},{"Saturator tilt",0,100,50},{"Saturator mix",0,100,25},
- {"Delay time",0,100,36},{"Delay feedback",0,100,44},{"Delay mix",0,100,25},
- {"Reverb size",0,100,64},{"Reverb damping",0,100,40},{"Reverb mix",0,100,25},
- {"Granular",0,1,0},{"Freeze",0,1,0},{"Grain size",10,250,80},{"Stretch",25,400,100},
- {"Grain pitch",-24,24,0},{"Random position",0,200,0},{"Stereo spread",0,100,0},
- {"EQ band 1", -12,12,0},{"EQ band 2",-12,12,0},{"EQ band 3",-12,12,0},{"EQ band 4",-12,12,0},
- {"EQ band 5",-12,12,0},{"EQ band 6",-12,12,0},{"EQ band 7",-12,12,0},{"EQ band 8",-12,12,0},
- {"Compressor threshold",-48,0,-18},{"Compressor ratio",1,20,4},{"Compressor attack",.1,100,10},{"Compressor release",10,1000,120},
- {"Compressor makeup",0,24,3},{"Compressor sidechain",0,100,0},
- {"Chorus rate",.05,10,.7},{"Chorus depth",0,100,45},{"Chorus mix",0,100,25},{"Chorus width",0,100,70},
- {"Phaser rate",.05,10,.35},{"Phaser depth",0,100,65},{"Phaser feedback",-95,95,20},{"Phaser mix",0,100,25},
- {"Flanger rate",.05,10,.25},{"Flanger depth",0,100,45},{"Flanger feedback",-95,95,35},{"Flanger mix",0,100,25},
- {"Shimmer pitch",0,12,12},{"Shimmer feedback",0,100,35},{"Shimmer mix",0,100,18},
- {"Crusher bits",4,16,12},{"Crusher rate",1,100,35},{"Crusher mix",0,100,25},
- {"Master limiter",0,1,1},{"Limiter threshold",-12,0,-1},{"Limiter release",10,500,80}};
-static_assert(sizeof(specs)/sizeof(Spec)==Count);
 struct Route {int src=0,dst=0,amount=36;bool active=true;};
 struct Settings {
  float p[Count];
@@ -55,17 +20,6 @@ struct Settings {
  double wave(double x)const {
     x+=p[Phase]/360.; x-=std::floor(x);
     return shape==0?std::sin(tau*x):shape==1?1-4*std::abs(x-.5):shape==2?2*x-1:x<.5?1:-1;
- }
-};
-struct Ring {
- std::vector<float> data;
- int pos=0;
- double lp=0;
- void prepare(double sr){data.assign(int(sr*1.1)+8,0);pos=0;lp=0;}
- double tick(double in,int len,double fb,double damp){
-    int n=int(data.size()),j=(pos+n-std::clamp(len,1,n-1))%n;
-    lp+=(data[j]-lp)*(1-damp);
-    data[pos]=float(in+fb*lp);pos=(pos+1)%n;return lp;
  }
 };
 struct Voice {
@@ -99,10 +53,9 @@ struct Engine {
  std::array<KeyState,128> notes{};
  int last=-1,region=0;
  double cursor=0;
- void reset(){articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
+ void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
  void prepare(double fs){
-    sr=fs;reset();fxProcessor.prepare(sr);
-    for(auto& ch:state)for(auto& x:ch)x=0;
+    sr=fs;fxProcessor.prepare(sr);reset();
  }
  void off(int n){
     if(n<0||n>127||!notes[n].down)return;
@@ -196,7 +149,7 @@ struct Engine {
  }
  void render(float* l,float* r,int count,bool raw=false){
     auto p=cfg.p;
-    fxProcessor.update(p,sr);
+    fxProcessor.update(p,cfg.fx,cfg.order);
     const int halfLength=std::max(2,int(std::round(sr*p[GrainSize]*.0005)));
     for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
     while(count>0){
@@ -285,7 +238,7 @@ struct Engine {
             double right=filter(y[1],1,g,k);
             left+=texture*(std::tanh(3*left)*.55-left);
             right+=texture*(std::tanh(3*right)*.55-right);
-            fxProcessor.process(left,right,p,cfg.fx,cfg.order);
+            fxProcessor.process(left,right);
             l[j]=float(raw?left*gain:std::tanh(left*gain));
             r[j]=float(raw?right*gain:std::tanh(right*gain));
         }
