@@ -50,6 +50,9 @@ int main(int argc,char** argv){
         src->mix.morph=true;src->xy[0]->setValueNotifyingHost(.3f);
         src->settings.loop=true;src->french=false;
         src->pattern.length=32;src->pattern.steps[31]={false,-7,65};
+        src->params[GranularOn]->setValueNotifyingHost(1);
+        src->params[Stretch]->setValueNotifyingHost(src->params[Stretch]->convertTo0to1(175.f));
+        src->params[GrainPitch]->setValueNotifyingHost(src->params[GrainPitch]->convertTo0to1(7.f));
         src->writeState(preset,true);src->getStateInformation(session);
     }
     auto dest=std::make_unique<Plugin>();
@@ -62,10 +65,14 @@ int main(int argc,char** argv){
     AudioBuffer<float> out(2,512);MidiBuffer midi;
     midi.addEvent(MidiMessage::noteOn(1,60,.75f),0);
     p.processBlock(out,midi);
+    CHECK(p.grainCount.load()==2&&p.engine.voice[0].granular);
+    CHECK(p.audioSettings.p[Stretch]==175&&p.audioSettings.p[GrainPitch]==7);
     CHECK(out.getMagnitude(0,512)>.0001f);
     for(auto& part:p.rack.part)CHECK(part.voice[0].key==60);
     p.setStateInformation(session.getData(),int(session.getSize()));
     CHECK(waitLoad(p)&&p.paths==paths&&!p.french);
+    CHECK(EditorTest::run(p));
+    p.params[GranularOn]->setValueNotifyingHost(0);
     CHECK(EditorTest::run(p));
     TestClock clock;
     p.setPlayHead(&clock);
@@ -84,5 +91,5 @@ int main(int argc,char** argv){
     auto invalid=paths;invalid[0]=names[1];invalid[3]=examples.getChildFile("Missing.sfz").getFullPathName();
     p.loadSet(invalid,std::make_shared<Plugin::Recall>());
     CHECK(!waitLoad(p)&&p.paths==paths&&p.mix.morph&&p.requested==paths);
-    std::cout<<"Preset/session restore, MIDI, 14 page renders and missing file recovery OK\n";
+    std::cout<<"Preset/session restore, MIDI, 28 page renders and missing file recovery OK\n";
 }

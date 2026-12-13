@@ -35,6 +35,26 @@ public:
  int selected=0;
  String status="READY";
  std::atomic<int> currentSwitch{-1},zone{0},generation{0};
+ struct Marker {
+    std::atomic<float> pos{0},power{0},pan{0};
+ };
+ Marker grainMarkers[16];
+ std::atomic<int> grainCount{0};
+ void publishGrains(){
+    int n=0;
+    for(const auto& v:engine.voice){
+        if(!v.granular||v.key<0||v.region!=engine.region)continue;
+        int length=engine.bank.samples[engine.bank.zones[v.region].sample].size();
+        for(const auto& g:v.grains.head){
+            auto& marker=grainMarkers[n++];
+            marker.pos.store(float(g.pos/length),std::memory_order_relaxed);
+            marker.pan.store(float(g.pan),std::memory_order_relaxed);
+            marker.power.store(float(g.weight*v.env),std::memory_order_relaxed);
+        }
+        if(n==16)break;
+    }
+    grainCount.store(n,std::memory_order_release);
+ }
  std::atomic<float> position{0},pitch{0},wheel{0};
  RangedAudioParameter* params[Count]{};
  Settings settings;
@@ -43,13 +63,15 @@ public:
  Settings published;
  ThreadPool worker{1};
  Plugin():AudioProcessor(BusesProperties().withOutput("Output",AudioChannelSet::stereo(),true)){
-    for(int i=0;i<Count;i++){
+    auto addDial=[this](int i){
         auto s=specs[i];NormalisableRange<float> scale(s.min,s.max,i==Rate?.01f:1.f);
         if(i==Cutoff||i==Rate||i==Attack||i==Release||i==Decay)scale.setSkewForCentre(i==Cutoff?1500.f:i==Rate?2.f:450.f);
         addParameter(params[i]=new AudioParameterFloat(ParameterID("param"+String(i),1),s.name,scale,s.def));
-    }
+    };
+    for(int i=0;i<GranularOn;i++)addDial(i);
     for(int i=0;i<2;i++)addParameter(xy[i]=new AudioParameterFloat(
         ParameterID(i?"morphY":"morphX",1),i?"Morph Y":"Morph X",0.f,1.f,.5f));
+    for(int i=GranularOn;i<Count;i++)addDial(i);
     engine.bank=demo(0);
  }
  ~Plugin() override {++generation;worker.removeAllJobs(true,-1);}
@@ -118,7 +140,7 @@ public:
                     if(previous[i]!=wanted[i])std::swap(rack.part[i].bank,next[i]);
                     if(recall||previous[i]!=wanted[i])rack.part[i].reset();
                 }
-                currentSwitch=engine.articulation;zone=0;position=0;
+                currentSwitch=engine.articulation;zone=0;position=0;grainCount=0;
                 if(recall){player.clear();apply(*recall);}
             }
             status="READY";
@@ -184,7 +206,7 @@ public:
             else if(m.isAftertouch())e.pressure=m.getAfterTouchValue()/127.;
         }
     }
-    render(n);playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
+    render(n);publishGrains();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset){

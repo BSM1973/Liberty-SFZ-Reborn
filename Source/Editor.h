@@ -79,7 +79,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void layout(){
     knobs={{Master,1782,68},{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};
     if(tab==0)knobs.insert(knobs.end(),{{Attack,487,913},{Decay,598,913},{Sustain,710,913},{Release,821,913},{Cutoff,1088,913},{Resonance,1277,913}});
-    if(tab==1||tab==2)for(int i=0;i<4;i++)knobs.push_back({(tab==1?Start:Rate)+i,590+217*i,tab==1?890:578});
+    if(tab==1&&val(GranularOn)>.5f){
+        for(int i=0;i<5;i++)knobs.push_back({GrainSize+i,525+197*i,891});
+    }else if(tab==1||tab==2)for(int i=0;i<4;i++)knobs.push_back({(tab==1?Start:Rate)+i,590+217*i,tab==1?890:578});
     if(tab==3)knobs.insert(knobs.end(),{{Sensitivity,647,578},{Pressure,917,578},{Bend,1190,578},{Glide,598,857}});
     if(tab==4)for(int i=0;i<3;i++)for(int j=0;j<3;j++)knobs.push_back({Drive+s.order[i]*3+j,796+188*j,374+189*i});
  }
@@ -115,6 +117,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(i==Rate)v=String(val(i),2)+" Hz";
     if(i==Attack||i==Decay||i==Release||i==Glide||i==Lag||i==Fade)v=String(int(val(i)))+" ms";
     if(i==Transpose||i==Bend)v=String(int(val(i)))+" st";
+    if(i==GrainSize||i==Scatter)v=String(int(val(i)))+" ms";
+    if(i==GrainPitch)v=String(int(val(i)))+" st";
     if(i==Phase)v=String(int(val(i)))+String::charToString(176);
     Box b=i==Master?Box(1654,66,95,30):Box(x-51,y+(big?88:60),102,24);
     fill(g,b,back);text(g,b,v,i==Master?21:17,col);
@@ -159,6 +163,21 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         fill(g,{pos-5,b.getBottom()-16,11,12},i==Start?cyan:violet);
     }
     fill(g,{x+int(w*p.position.load()),b.getY()+34,2,b.getHeight()-38},white);
+    if(val(GranularOn)>.5f){
+        int count=p.grainCount.load(std::memory_order_acquire);
+        for(int i=0;i<count;i++){
+            const auto& marker=p.grainMarkers[i];
+            float power=jlimit(0.f,1.f,marker.power.load());
+            float gx=x+w*marker.pos.load(),gy=y+marker.pan.load()*b.getHeight()*.26f;
+            float radius=4+power*7;
+            Colour col=(i%2?violet:cyan);
+            g.setColour(col.withAlpha(power*.22f));
+            g.fillEllipse(gx-radius*2,gy-radius*2,radius*4,radius*4);
+            g.setColour(col.withAlpha(.2f+.8f*power));
+            g.drawVerticalLine(roundToInt(gx),float(b.getY()+40),float(b.getBottom()-22));
+            g.fillEllipse(gx-radius,gy-radius,2*radius,2*radius);
+        }
+    }
     text(g,b.withHeight(38).reduced(18,0),"SAMPLE  "+String(z+1),16,white,false,true);
     text(g,{b.getRight()-185,b.getY(),175,38},"LIVE WAVEFORM",16,cyan);
  }
@@ -203,6 +222,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         badge(g,{421,663,173,40},preview<0?tr("Préécoute","Play preview"):String("Stop"),true);
         if(s.loop)badge(g,{604,663,42,40},"L",true);
         if(s.reverse)badge(g,{656,663,42,40},"R",true);
+        if(tab==1){
+            bool enabled=val(GranularOn)>.5f;
+            badge(g,{715,663,184,40},tr("Granulaire","Granular"),enabled);
+            badge(g,{910,663,157,40},tr("Gel","Freeze"),enabled&&s.mode!=1&&val(GrainFreeze)>.5f);
+        }
         if(tab==0){
             if(s.filter)badge(g,{1326,752,98,35},filters[s.filter]);
             if(val(Attack)!=24||val(Decay)!=370||val(Sustain)!=72||val(Release)!=1160){
@@ -215,7 +239,15 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
                     return s.filter==3?q:.75/(1+std::exp(x*(s.filter==2?-4:s.filter==0?6:3)))+q*val(Resonance)*.003;
                 });
         }else{
-            fill(g,{420,797,680,38},back);text(g,{424,797,670,38},tr("Bornes de lecture, fondu et transposition","Trim boundaries and playback settings"),20,white,false,true);
+            if(val(GranularOn)>.5f){
+                fill(g,{411,794,1019,203},back);
+                text(g,{424,797,986,38},s.mode==1?
+                    tr("Lecture unique : gel désactivé","One shot playback disables freeze"):
+                    tr("Durée indépendante de la hauteur  /  Double-clic pour réinitialiser","Independent time and pitch  /  Double-click to reset"),20,cyan,false,true);
+            }else{
+                fill(g,{420,797,845,38},back);
+                text(g,{424,797,835,38},tr("Bornes de lecture, fondu et transposition","Trim boundaries and playback settings"),20,white,false,true);
+            }
             if(p.french||s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
         }
         waveform(g);
@@ -321,7 +353,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(tab==5&&at(400,241,1041,770)){layersMouse(x,y,e);return;}
     if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
     if(at(1386,45,190,49)){
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.5.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.6.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
     }
     if(at(1610,32,49,72))s.mute=!s.mute;
     if(at(1770,509,44,44))for(int i=Character;i<=Texture;i++){p.params[i]->beginChangeGesture();set(i,specs[i].def);p.params[i]->endChangeGesture();}
@@ -349,6 +381,17 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         p.params[drag]->beginChangeGesture();origin=-1;mouseDrag(e);return;
     }
     if(zoom&&x<1450)return;
+    if(tab==1&&(at(715,663,184,40)||at(910,663,157,40))){
+        auto toggle=[&](int i,float v){
+            p.params[i]->beginChangeGesture();set(i,v);p.params[i]->endChangeGesture();
+        };
+        if(x<900)toggle(GranularOn,val(GranularOn)>.5f?0.f:1.f);
+        else if(s.mode!=1){
+            if(val(GranularOn)<.5f){toggle(GranularOn,1);toggle(GrainFreeze,1);}
+            else toggle(GrainFreeze,val(GrainFreeze)>.5f?0.f:1.f);
+        }
+        return;
+    }
     for(auto d:knobs)if(std::abs(x-d.x)<(d.x>1450&&d.id!=Master?70:48)&&std::abs(y-d.y)<(d.x>1450&&d.id!=Master?84:55)){
         drag=d.id;origin=float(y);auto a=p.params[drag];a->beginChangeGesture();
         if(e.getNumberOfClicks()>1)set(drag,specs[drag].def);

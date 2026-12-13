@@ -1,10 +1,10 @@
 #pragma once
-#include "Bank.h"
+#include "Granular.h"
 #include <array>
 namespace reborn {
 enum Param { Master,Character,Motion,Space,Texture,Attack,Decay,Sustain,Release,Cutoff,Resonance,
  Start,End,Fade,Transpose,Rate,Depth,Phase,Lag,Sensitivity,Pressure,Bend,Glide,
- Drive,Tilt,Wet,Time,Feedback,Echo,Size,Damping,Room,Count };
+ Drive,Tilt,Wet,Time,Feedback,Echo,Size,Damping,Room,GranularOn,GrainFreeze,GrainSize,Stretch,GrainPitch,Scatter,Spread,Count };
 struct Spec {const char* name; float min,max,def;};
 constexpr Spec specs[]={
  {"Master",-60,12,0},{"Character",0,100,64},{"Motion",0,100,38},{"Space",0,100,52},{"Texture",0,100,26},
@@ -14,7 +14,9 @@ constexpr Spec specs[]={
  {"Lag",0,1000,60},{"Sensitivity",0,100,72},{"Pressure",0,100,48},{"Bend range",1,48,24},
  {"Glide",0,1000,30},{"Saturator drive",0,100,30},{"Saturator tilt",0,100,50},{"Saturator mix",0,100,25},
  {"Delay time",0,100,36},{"Delay feedback",0,100,44},{"Delay mix",0,100,25},
- {"Reverb size",0,100,64},{"Reverb damping",0,100,40},{"Reverb mix",0,100,25}};
+ {"Reverb size",0,100,64},{"Reverb damping",0,100,40},{"Reverb mix",0,100,25},
+ {"Granular",0,1,0},{"Freeze",0,1,0},{"Grain size",10,250,80},{"Stretch",25,400,100},
+ {"Grain pitch",-24,24,0},{"Random position",0,200,0},{"Stereo spread",0,100,0}};
 static_assert(sizeof(specs)/sizeof(Spec)==Count);
 struct Route {int src=0,dst=0,amount=36;bool active=true;};
 struct Settings {
@@ -43,6 +45,9 @@ struct Ring {
  }
 };
 struct Voice {
+ GrainPair grains;
+ bool granular=false,frozen=false,insideLoop=false;
+ double travel=0;
  unsigned event=0;
  int key=-1,region=0;
  double pos=0,age=0,velocity=0,env=0,drop=0,slide=0,step=0,amp=0,pan=0;
@@ -149,6 +154,7 @@ struct Engine {
             if(voice[k].age>slot->age)slot=voice+k;
         }
         auto& v=*slot;v=Voice{};v.event=event;v.key=n;v.a=start;v.b=end;v.region=region=i;
+        v.grains.seed=event*2654435761u+unsigned(i)+1u;
         v.pos=cfg.reverse?end-1:start;v.velocity=vel;v.env=carry;
         if(overlap&&last>=0)v.slide=last-n;
         if(carry>0)v.age=z.attack<0?cfg.p[Attack]*.001:z.attack*cfg.p[Attack]/specs[Attack].def;
@@ -184,6 +190,7 @@ struct Engine {
  }
  void render(float* l,float* r,int count,bool raw=false){
     auto p=cfg.p;
+    const int halfLength=std::max(2,int(std::round(sr*p[GrainSize]*.0005)));
     for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
     while(count>0){
         int frames=std::min(count,16);count-=frames;
@@ -205,8 +212,14 @@ struct Engine {
             v.amp=z.gain*v.velocity*.45*std::clamp(1+dest[3]+pressure*p[Pressure]*.01,0.,3.);
             v.slide*=p[Glide]>0?std::exp(-dt*1000/p[Glide]):0.;
             double pitch=v.key-z.root+z.tuning+p[Transpose]+bend*p[Bend]+v.slide+dest[2]*12+lfo*(mod+.002*p[Motion]);
-            v.step=std::exp2(pitch/12)*s.rate/sr*(cfg.reverse?-1:1);
-            if(s.file>=0)bank.stream->ahead(i,s.file,int(std::clamp(v.pos,0.,double(s.frames-1))),s.frames,v.step>0?1:-1);
+            bool granular=p[GranularOn]>=.5f&&z.trigger==Trigger::attack;
+            if(granular!=v.granular)v.grains.hop=0;
+            v.granular=granular;
+            v.frozen=granular&&p[GrainFreeze]>=.5f&&!z.one&&cfg.mode!=1&&(notes[v.key].down||v.pedal||v.released);
+            double direction=s.rate/sr*(cfg.reverse?-1:1);
+            v.step=std::exp2((pitch+(granular?p[GrainPitch]:0))/12)*direction;
+            v.travel=granular?(v.frozen?0.:direction*100/p[Stretch]):v.step;
+            if(s.file>=0&&!granular)bank.stream->ahead(i,s.file,int(std::clamp(v.pos,0.,double(s.frames-1))),s.frames,v.step>0?1:-1);
             // Region times are expressed in seconds. Panel controls scale
             // authored values relative to their initial settings.
             v.attack=z.attack<0?p[Attack]*.001:z.attack*p[Attack]/specs[Attack].def;
@@ -230,34 +243,36 @@ struct Engine {
                 }
                 if((v.step>0?v.pos>=b:v.pos<a)){
                     if(!v.looping){v.key=-1;continue;}
+                    v.insideLoop=true;
                     v.pos=a+std::fmod(std::fmod(v.pos-a,b-a)+(b-a),b-a);
                 }
                 // A direction change can occur between a step and the next boundary check.
                 if(v.pos<v.a||v.pos>=v.b)v.pos=v.step>0?v.a:v.b-1;
-                int t=int(v.pos),u=std::min(v.b-1,t+1);
+
                 if(v.released){
                     if(!v.drop)v.drop=std::max(1e-10,v.env/std::max(1.,sr*v.release));
                     v.env-=v.drop;if(v.env<=0){v.key=-1;continue;}
                 }else if(v.age<v.attack)v.env=std::min(1.,v.env+1/(sr*v.attack));
                 else v.env=v.decay<=0?v.level:1-(1-v.level)*std::min(1.,(v.age-v.attack)/v.decay);
                 double fade=1;
-                if(!v.looping&&p[Fade]>0)fade=std::min(1.,(v.step>0?b-v.pos:v.pos-a)/std::abs(v.step)*1000/(sr*p[Fade]));
-                double left=0,right=0,f=v.pos-t;
-                if(s.file>=0&&t>=StreamCache::page&&t<s.frames-StreamCache::page){
-                    bank.stream->get(i,s.file,t,u==t?0.:f,offline,left,right);
-                }else{
-                    const bool tail=s.file>=0&&t>=s.frames-StreamCache::page;
-                    const int base=tail?s.frames-StreamCache::page:0;
-                    const auto& aL=tail?s.tailL:s.l;
-                    const auto& aR=tail?s.tailR:s.r;
-                    left=aL[t-base]+(aL[u-base]-aL[t-base])*f;
-                    right=aR.empty()?left:aR[t-base]+(aR[u-base]-aR[t-base])*f;
-                }
+                if(!v.looping&&p[Fade]>0&&v.travel!=0)
+                    fade=std::min(1.,(v.step>0?b-v.pos:v.pos-a)/std::abs(v.travel)*1000/(sr*p[Fade]));
+                SourceView source{s,bank.stream.get(),i,v.a,v.b,offline};
+                StereoFrame output;
+                if(v.granular){
+                    int low=v.a,high=v.b;
+                    if(v.looping&&z.loop){
+                        if(v.insideLoop||v.step<0)low=a;
+                        if(v.insideLoop||v.step>0)high=b;
+                    }
+                    output=v.grains.tick(source,v.pos,v.step,halfLength,p[Scatter]*.001*s.rate,
+                                         p[Spread]*.01,low,high,v.looping);
+                }else source.read(v.pos,0,output);
                 const double gainVoice=v.env*v.amp*fade;
-                y[0]+=left*gainVoice*(1-v.pan);
-                y[1]+=right*gainVoice*(1+v.pan);
+                y[0]+=output.l*gainVoice*(1-v.pan);
+                y[1]+=output.r*gainVoice*(1+v.pan);
                 if(v.region==region)cursor=v.pos/s.size();
-                v.age+=1/sr;v.pos+=v.step;
+                v.age+=1/sr;v.pos+=v.travel;
             }
             for(int c=0;c<2;c++){
                 double x=filter(y[c],c,g,k);

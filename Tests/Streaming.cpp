@@ -35,11 +35,12 @@ int main(){
     a.bank.zones.emplace_back();b.bank.zones.emplace_back();
     b.bank.stream=std::make_shared<StreamCache>(decode);
     b.offline=true;
-    for(int pass=0;pass<3;pass++){
+    for(int pass=0;pass<5;pass++){
         for(auto* e:{&a,&b}){
             e->prepare(48000);
             e->cfg.reverse=pass==1;e->cfg.loop=pass==2;
             if(pass==2){e->cfg.p[Start]=30;e->cfg.p[End]=65;}
+            if(pass>=3){e->cfg.p[GranularOn]=1;e->cfg.p[GrainPitch]=7;e->cfg.p[Stretch]=150;e->cfg.reverse=pass==4;e->cfg.p[Scatter]=pass==4?22.f:0.f;}
             e->on(60,.75f);e->on(67,.65f);
         }
         float l[257],r[257],ll[257],rr[257];
@@ -59,7 +60,7 @@ int main(){
         while(stalled)std::this_thread::sleep_for(std::chrono::milliseconds(1));
         return false;
     });
-    b.offline=false;b.reset();b.on(60,.8f);
+    b.offline=false;b.cfg=Settings{};b.cfg.p[Start]=30;b.reset();b.on(60,.8f);
     float l[128],r[128];b.render(l,r,128);stalled=false;
     if(!b.bank.stream->misses)return 4;
     std::cout<<reads<<" disk pages, identical stereo renders, realtime fallback OK\n";

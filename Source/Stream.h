@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace reborn {
-// Three fixed slots per voice. Only the worker calls the decoder. A slot's
+// Three fixed slots per read head. Only the worker calls the decoder. A slot's
 // payload may be touched only by the thread holding its atomic flag.
 class StreamCache {
 public:
@@ -24,7 +24,7 @@ private:
         bool good=false;
         float l[page+1],r[page+1];
     };
-    std::vector<Slot> slots{64*3};
+    std::vector<Slot> slots{128*3};
     std::atomic<bool> stop{false};
     Decode decode;
     std::thread worker;
@@ -54,11 +54,14 @@ private:
 public:
     explicit StreamCache(Decode fn):decode(std::move(fn)),worker([this]{run();}){}
     ~StreamCache(){stop=true;worker.join();}
+    void prime(int lane,int file,int frame,int size){
+        if(frame>=page&&frame<size-page)request(lane,file,frame/page);
+    }
     void ahead(int lane,int file,int frame,int size,int direction){
         int next=frame/page+direction;
         if(next>0&&next*page<size-page)request(lane,file,next);
     }
-    bool get(int lane,int file,int frame,double f,bool offline,double& left,double& right){
+    bool get(int lane,int file,int frame,double f,bool offline,double& left,double& right,bool probe=false){
         auto& slot=request(lane,file,frame/page);
         const auto id=slot.wanted.load();
         do {
@@ -72,7 +75,7 @@ public:
                 slot.busy.clear(std::memory_order_release);
                 return valid;
             }
-            if(!offline){++misses;return false;}
+            if(!offline){if(!probe)++misses;return false;}
             std::this_thread::sleep_for(std::chrono::microseconds(100));
         }while(!stop.load());
         return false;

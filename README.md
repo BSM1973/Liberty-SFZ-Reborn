@@ -1,6 +1,24 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.5.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.6.0, JUCE et C++17.
+
+## Sample Lab 02 en version 0.6.0
+
+Pour un premier essai, choisir **Nocturne Air**, ouvrir **Échantillon 02**, activer **Granulaire**, puis maintenir le do central. Régler la durée sur 200 %, la taille sur 90 ms, la position aléatoire sur 15 ms et la largeur sur 60 %. Appuyer sur **Gel** pendant la tenue pour immobiliser la lecture, puis relâcher le gel pour reprendre au même endroit.
+
+| Réglage | Fonction |
+| --- | --- |
+| Granulaire | Active deux grains superposés par voix sur les quatre couches. Désactivé par défaut, notamment dans les anciens projets |
+| Gel | Immobilise le curseur principal pendant que les grains continuent. L’enveloppe et la pédale restent actives. Les sons one-shot et les échantillons de relâchement ne sont pas gelés |
+| Taille du grain | 10 à 250 ms. Le renouvellement des grains se fait à mi-durée |
+| Durée | 25 à 400 % de la durée source à l’intérieur des bornes. 50 % divise la durée par deux. 200 % la double |
+| Hauteur | De −24 à +24 demi-tons, en plus de la note MIDI et des autres modulations de hauteur, sans modifier la vitesse de parcours |
+| Position aléatoire | Écart maximal de 0 à 200 ms autour du curseur. À zéro, le moteur recherche une portion de forme d’onde similaire pour le raccord |
+| Largeur stéréo | Panoramique aléatoire des grains. Zéro conserve l’image stéréo de la source |
+
+Les sept commandes sont automatisables et mémorisées dans les sessions et les fichiers .reborn. Désactiver Granulaire pour retrouver les potentiomètres de découpe classiques. Les poignées de début et de fin restent disponibles sur la forme d’onde. Les changements de découpe prennent effet à la prochaine note. Le bouton Gel active le moteur granulaire si nécessaire.
+
+Les points cyan et violets représentent les positions des deux têtes de lecture par voix dans la région affichée de la couche A, pour huit voix au maximum. Leur intensité suit la pondération et l’enveloppe, leur hauteur suit le panoramique. Les grains sont un effet créatif. Les réglages extrêmes peuvent colorer le timbre ou atténuer les transitoires. La dispersion et les sauts de lecture peuvent solliciter le cache disque. Surveiller GAPS pour la couche A.
 
 ## MIDI 07 en version 0.5.0
 
@@ -72,7 +90,7 @@ La version 0.2.0 ajoute les fonctions suivantes.
 
 ### Streaming disque
 
-Au-delà de 131 072 trames par fichier, le lecteur garde en mémoire les 8 193 premières et les 8 192 dernières trames. Un cache de 12 Mio par banque active contient trois pages stéréo par voix, avec au plus 64 fichiers ouverts par le décodeur. La forme d’onde des fichiers longs montre uniquement le début et la fin. Les voix inactives sont exclues de la boucle de mixage par échantillon.
+Au-delà de 131 072 trames par fichier, le lecteur garde en mémoire les 8 193 premières et les 8 192 dernières trames. Un cache de 24 Mio par banque utilisant le streaming contient trois pages stéréo par tête de lecture, pour deux têtes par voix, avec au plus 64 fichiers ouverts par le décodeur. La forme d’onde des fichiers longs montre uniquement le début et la fin. Les voix inactives sont exclues de la boucle de mixage par échantillon.
 
 Les accès au disque passent par un fil séparé. En temps réel, une page en retard entraîne un silence pour la voix concernée. GAPS compte les trames de voix manquantes et ERR les erreurs de lecture. Les sauts, les boucles internes et les fortes transpositions peuvent demander des pages non préchargées. Lorsqu’un hôte signale un export hors temps réel, le rendu attend les pages. Les indicateurs repartent de zéro au chargement suivant.
 

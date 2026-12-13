@@ -42,7 +42,9 @@
     }
     const char* labels[]={"Niveau","Caractère","Mouvement","Espace","Texture","Attaque","Déclin","Maintien","Relâchement","Coupure","Résonance",
         "Début","Fin","Fondu","Transposition","Fréquence","Profondeur","Phase","Retard","Sensibilité","Pression","Plage","Glissé",
-        "Saturation","Couleur","Mix saturation","Temps","Réinjection","Mix délai","Taille","Amortissement","Mix réverb."};
+        "Saturation","Couleur","Mix saturation","Temps","Réinjection","Mix délai","Taille","Amortissement","Mix réverb.",
+        "Granulaire","Gel","Taille du grain","Durée","Hauteur","Position aléatoire","Largeur stéréo"};
+    static_assert(sizeof(labels)/sizeof(labels[0])==Count);
     for(auto d:knobs){
         if(!d.id||(zoom&&d.x<1450))continue;
         bool big=d.id<=Texture;
