@@ -1,0 +1,195 @@
+#pragma once
+#include "Bank.h"
+#include <array>
+namespace reborn {
+enum Param { Master,Character,Motion,Space,Texture,Attack,Decay,Sustain,Release,Cutoff,Resonance,
+ Start,End,Fade,Transpose,Rate,Depth,Phase,Lag,Sensitivity,Pressure,Bend,Glide,
+ Drive,Tilt,Wet,Time,Feedback,Echo,Size,Damping,Room,Count };
+struct Spec {const char* name; float min,max,def;};
+constexpr Spec specs[]={
+ {"Master",-60,12,0},{"Character",0,100,64},{"Motion",0,100,38},{"Space",0,100,52},{"Texture",0,100,26},
+ {"Attack",0,5000,24},{"Decay",1,5000,370},{"Sustain",0,100,72},{"Release",1,8000,1160},
+ {"Cutoff",30,20000,3810},{"Resonance",0,100,24},{"Start",0,99,0},{"End",1,100,100},
+ {"Fade out",0,2000,60},{"Transpose",-36,36,0},{"Rate",.05,20,2},{"Depth",0,100,48},{"Phase",0,360,0},
+ {"Lag",0,1000,60},{"Sensitivity",0,100,72},{"Pressure",0,100,48},{"Bend range",1,48,24},
+ {"Glide",0,1000,30},{"Saturator drive",0,100,30},{"Saturator tilt",0,100,50},{"Saturator mix",0,100,25},
+ {"Delay time",0,100,36},{"Delay feedback",0,100,44},{"Delay mix",0,100,25},
+ {"Reverb size",0,100,64},{"Reverb damping",0,100,40},{"Reverb mix",0,100,25}};
+static_assert(sizeof(specs)/sizeof(Spec)==Count);
+struct Route {int src=0,dst=0,amount=36;bool active=true;};
+struct Settings {
+ float p[Count];
+ int filter=0,shape=0,curve=0,voices=32,mode=0,order[3]={0,1,2},routes=2;
+ bool legato=false,loop=false,reverse=false,mute=false,fx[3]={true,false,true};
+ Route route[4]={{0,0,36,true},{1,1,22,true}};
+ Settings(){for(int i=0;i<Count;i++)p[i]=specs[i].def;}
+ double velocity(double v)const {
+    return std::pow(v,(curve==0?1.:curve==1?.55:curve==2?1.7:0.)*(1.55-p[Sensitivity]*.01));
+ }
+ double wave(double x)const {
+    x+=p[Phase]/360.; x-=std::floor(x);
+    return shape==0?std::sin(tau*x):shape==1?1-4*std::abs(x-.5):shape==2?2*x-1:x<.5?1:-1;
+ }
+};
+struct Ring {
+ std::vector<float> data;
+ int pos=0;
+ double lp=0;
+ void prepare(double sr){data.assign(int(sr*1.1)+8,0);pos=0;lp=0;}
+ double tick(double in,int len,double fb,double damp){
+    int n=int(data.size()),j=(pos+n-std::clamp(len,1,n-1))%n;
+    lp+=(data[j]-lp)*(1-damp);
+    data[pos]=float(in+fb*lp);pos=(pos+1)%n;return lp;
+ }
+};
+struct Voice {
+ int key=-1,region=0;
+ double pos=0,age=0,velocity=0,env=0,drop=0,slide=0,step=0,amp=0,pan=0;
+ int a=0,b=0;
+ bool released=false,pedal=false,looping=false;
+};
+struct Engine {
+ Bank bank;
+ Settings cfg;
+ double sr=44100,bend=0,mod=0,pressure=0,phase=0,lfo=0;
+ bool sustain=false;
+ Voice voice[64];
+ Ring delays[2][4];
+ double state[2][4]{},tone[2]{};
+ int last=-1,region=0;
+ double cursor=0;
+ void reset(){for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
+ void prepare(double fs){
+    sr=fs;reset();for(auto& ch:delays)for(auto& d:ch)d.prepare(sr);
+    for(auto& ch:state)for(auto& x:ch)x=0;
+ }
+ void off(int n){
+    for(auto& v:voice)if(v.key==n && !bank.zones[v.region].one && cfg.mode!=1){
+        if(sustain)v.pedal=true;else v.released=true;
+    }
+ }
+ void pedal(bool down){
+    sustain=down;if(!down)for(auto& v:voice)if(v.pedal)v.released=true;
+ }
+ void on(int n,float velocity){
+    double vel=cfg.velocity(velocity);
+    int level=std::max(1,int(std::round(vel*127)));
+    double carry=0;bool overlap=false;
+    for(auto& v:voice)if(v.key>=0&&!v.released){
+        overlap=true;
+        if(cfg.legato){carry=std::max(carry,v.env);v.key=-1;}
+    }
+    for(int i=0;i<int(bank.zones.size());++i){
+        auto& z=bank.zones[i];
+        if(n<z.lo||n>z.hi||level<z.lv||level>z.hv)continue;
+        int len=int(bank.samples[z.sample].l.size());
+        int a=std::clamp(z.offset,0,len),b=z.end<0?len:std::min(len-1,z.end)+1;
+        if(b-a<2)continue;
+        int start=a+int((b-a)*cfg.p[Start]/100.),end=a+int((b-a)*cfg.p[End]/100.);
+        if(end<=start+1)continue;
+        Voice* slot=voice;
+        for(int k=0;k<cfg.voices;k++){
+            if(voice[k].key<0){slot=voice+k;break;}
+            if(voice[k].age>slot->age)slot=voice+k;
+        }
+        auto& v=*slot;v=Voice{};v.key=n;v.a=start;v.b=end;v.region=region=i;
+        v.pos=cfg.reverse?end-1:start;v.velocity=vel;v.env=carry;
+        if(overlap&&last>=0)v.slide=last-n;
+        if(carry>0)v.age=cfg.p[Attack]*.001;
+        last=n;
+    }
+ }
+ double filter(double x,int c,double g,double k){
+    for(int j=0;j<(cfg.filter==0?4:2);j+=2){
+        auto* s=state[c]+j;
+        double h=(x-(k+g)*s[0]-s[1])/(1+g*(g+k)),bp=g*h+s[0],lp=g*bp+s[1];
+        s[0]=g*h+bp;s[1]=g*bp+lp;
+        x=cfg.filter==2?h:cfg.filter==3?bp:lp;
+    }
+    return x;
+ }
+ double effect(double x,int c){
+    auto p=cfg.p;auto& d=delays[c];
+    for(int id:cfg.order)if(cfg.fx[id]){
+        if(id==0){
+            tone[c]+=.12*(x-tone[c]);
+            double u=x+(x-2*tone[c])*(p[Tilt]-50)*.017;
+            x+=(std::tanh(u*(1+p[Drive]*.08))*.7-x)*p[Wet]*.01;
+        }else if(id==1){
+            auto e=d[0].tick(x,int(sr*(.01+.0099*p[Time])),.0095*p[Feedback],.12);
+            x+=(e-x)*p[Echo]*.01;
+        }else{
+            double r=0;
+            for(int j=1;j<=3;j++)r+=d[j].tick(x,int(sr*(.016+.0113*j+.0021*c)*(1+.01*p[Size])),.52+.0043*p[Size],.009*p[Damping]);
+            x+=(r*.26-x)*std::min(.95,p[Room]*.01*(.22+.015*p[Space]));
+        }
+    }
+    return x;
+ }
+ void render(float* l,float* r,int count){
+    auto p=cfg.p;
+    for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
+    while(count>0){
+        int frames=std::min(count,16);count-=frames;
+        double dt=frames/sr;
+        phase+=dt*p[Rate];phase-=std::floor(phase);
+        lfo+=(cfg.wave(phase)*p[Depth]*.01-lfo)*dt/(dt+.001*p[Lag]);
+        double cut=0,texture=p[Texture]*.01;
+        for(int i=0;i<cfg.voices;i++){
+            auto& v=voice[i];if(v.key<0)continue;
+            auto& z=bank.zones[v.region];auto& s=bank.samples[z.sample];
+            double src[]={lfo,v.velocity,mod,pressure},dest[5]{};
+            for(int q=0;q<cfg.routes;q++){
+                auto& a=cfg.route[q];if(a.active)dest[a.dst]+=a.amount*.01*src[a.src];
+            }
+            cut=dest[0];texture=std::clamp(.01*p[Texture]+dest[1],0.,1.);
+            v.pan=std::clamp(z.pan+dest[4],-1.,1.);
+            v.amp=z.gain*v.velocity*.45*std::clamp(1+dest[3]+pressure*p[Pressure]*.01,0.,3.);
+            v.slide*=p[Glide]>0?std::exp(-dt*1000/p[Glide]):0.;
+            double pitch=v.key-z.root+z.tuning+p[Transpose]+bend*p[Bend]+v.slide+dest[2]*12+lfo*(mod+.002*p[Motion]);
+            v.step=std::exp2(pitch/12)*s.rate/sr*(cfg.reverse?-1:1);
+            v.looping=cfg.loop||cfg.mode==2||(z.loop&&(!z.sustain||!v.released));
+        }
+        double hz=p[Cutoff]*std::exp2(4*cut+(p[Character]-64)*.023+mod*2);
+        double g=std::tan(tau*.5*std::clamp(hz/sr,.0001,.45)),k=1.6-.015*p[Resonance];
+        double gain=cfg.mute?0:std::pow(10.,p[Master]/20.);
+        for(int j=0;j<frames;j++){
+            double y[2]{};
+            for(int i=0;i<cfg.voices;i++){
+                auto& v=voice[i];if(v.key<0)continue;
+                auto& z=bank.zones[v.region];auto& s=bank.samples[z.sample];
+                int a=v.a,b=v.b;
+                if(z.loop&&v.looping){
+                    a=std::clamp(z.ls,a,b-1);
+                    if(z.le>=a)b=std::min(b-1,z.le)+1;
+                }
+                if((v.step>0?v.pos>=b:v.pos<a)){
+                    if(!v.looping){v.key=-1;continue;}
+                    v.pos=a+std::fmod(std::fmod(v.pos-a,b-a)+(b-a),b-a);
+                }
+                int t=int(v.pos),u=std::min(v.b-1,t+1);
+                if(v.released){
+                    if(!v.drop)v.drop=std::max(1e-10,v.env*1000/(sr*p[Release]));
+                    v.env-=v.drop;if(v.env<=0){v.key=-1;continue;}
+                }else if(v.age*1000<p[Attack])v.env=std::min(1.,v.env+1000/(sr*p[Attack]));
+                else v.env=1-(1-.01*p[Sustain])*std::min(1.,(v.age*1000-p[Attack])/p[Decay]);
+                double fade=1;
+                if(!v.looping&&p[Fade]>0)fade=std::min(1.,(v.step>0?b-v.pos:v.pos-a)/std::abs(v.step)*1000/(sr*p[Fade]));
+                for(int c=0;c<2;c++){
+                    auto& data=c&&!s.r.empty()?s.r:s.l;
+                    y[c]+=(data[t]+(data[u]-data[t])*(v.pos-t))*v.env*v.amp*fade*(1+(c?1:-1)*v.pan);
+                }
+                if(v.region==region)cursor=v.pos/s.l.size();
+                v.age+=1/sr;v.pos+=v.step;
+            }
+            for(int c=0;c<2;c++){
+                double x=filter(y[c],c,g,k);
+                x+=texture*(std::tanh(3*x)*.55-x);
+                (c?r:l)[j]=float(std::tanh(effect(x,c)*gain));
+            }
+        }
+        l+=frames;r+=frames;
+    }
+ }
+};
+}
