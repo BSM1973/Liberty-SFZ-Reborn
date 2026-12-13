@@ -2,14 +2,15 @@
     auto title=[&](Box b,String value,float h=18.f){
         fill(g,b,back);text(g,b,value,h,white,true,true);
     };
-    if(tab==5||p.french){
+    if(tab>=5||p.french){
         fill(g,{32,146,1135,63},back);
         const int xs[]={34,211,456,699,956,1165};
         StringArray labels{tr("Lecture","Play"),tr("Échantillon","Sample Lab"),"Modulation",tr("Jeu","Performance"),tr("Effets","FX Rack")};
         for(int i=0;i<5;i++)badge(g,{xs[i],149,xs[i+1]-xs[i]-6,56},labels[i]+"    0"+String(i+1),tab==i);
     }
-    badge(g,{1173,149,247,56},tr("Couches","Layers")+"    06",tab==5);
-    fill(g,{1546,151,275,51},back);
+    badge(g,{1173,149,192,56},tr("Couches","Layers")+"    06",tab==5);
+    fill(g,{1372,146,449,63},back);
+    badge(g,{1376,149,165,56},"MIDI    07",tab==6);
     badge(g,{1560,155,128,44},tr("Français","French"),p.french);
     badge(g,{1694,155,122,44},"English",!p.french);
     if(!p.french)return;

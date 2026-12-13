@@ -94,6 +94,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     text(g,b,t,19,on?cyan:white);
  }
  #include "LayerPage.h"
+ #include "MidiPage.h"
  #include "Language.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;bool big=i>=Character&&i<=Texture;
@@ -284,7 +285,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void paint(Graphics& g)override{
     ScopedLock guard(p.ui);g.fillAll(back);g.addTransform(AffineTransform::scale(scale()));
-    g.drawImageAt(pages[tab==5?0:tab],0,0);
+    g.drawImageAt(pages[tab>=5?0:tab],0,0);
     badge(g,{1388,47,184,43},"MIDI   /   AUDIO",true);
     fill(g,{45,1213,1350,33},Colour(0xff0d111a));
     auto& bank=p.engine.bank;
@@ -297,7 +298,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
     text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+info,17,cyan,false,true);
     if(s.mute)badge(g,{1614,43,44,48},"M",true);
-    library(g);layout();if(tab==5)layersPage(g);else centre(g);
+    library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
     keyboard(g);captions(g);
  }
@@ -314,11 +315,13 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     layout();filterList();
     if(at(1556,150,266,55)){wasFrench=p.french=x<1690;words();return;}
-    if(at(1170,145,255,64)){tab=5;zoom=false;return;}
+    if(at(1373,145,173,64)){tab=6;zoom=false;return;}
+    if(tab==6&&at(400,241,1041,770)){midiMouse(x,y,e);return;}
+    if(at(1170,145,200,64)){tab=5;zoom=false;return;}
     if(tab==5&&at(400,241,1041,770)){layersMouse(x,y,e);return;}
     if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
     if(at(1386,45,190,49)){
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.4.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.5.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
     }
     if(at(1610,32,49,72))s.mute=!s.mute;
     if(at(1770,509,44,44))for(int i=Character;i<=Texture;i++){p.params[i]->beginChangeGesture();set(i,specs[i].def);p.params[i]->endChangeGesture();}
@@ -400,7 +403,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         float speed=editCol==4?12.f:editCol==2?.25f:1.f;
         if(e.mods.isShiftDown())speed=editCol==4?1.f:speed*.2f;
         edit(startValue+(origin-y)*speed);
-    }else if(drag<=-10){s.route[-10-drag].amount=jlimit(-100,100,int((x-1039)*.8f)-100);p.publish();}
+    }else if(drag==-7)midiDrag(y,e.mods.isShiftDown());
+    else if(drag<=-10){s.route[-10-drag].amount=jlimit(-100,100,int((x-1039)*.8f)-100);p.publish();}
  }
  void mouseUp(const MouseEvent&)override{finish();}
  void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;stop(note);drag=-1;}

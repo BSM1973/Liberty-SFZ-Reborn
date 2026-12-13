@@ -1,6 +1,26 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.4.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.5.0, JUCE et C++17.
+
+## MIDI 07 en version 0.5.0
+
+Pour un premier essai, choisir Aurora Felt puis **MIDI 07**. Sélectionner **Arpégiateur**, accord **Maj7**, ordre **Aller-retour**, division **1/8** et maintenir le do central. Avec la gamme chromatique, on entend do, mi, sol, si, sol, mi. Choisir ensuite **Séquenceur** et **Variation** pour jouer un motif avec des accords.
+
+| Commande | Fonction |
+| --- | --- |
+| Direct | Jeu au clavier, accords, correction des notes vers la gamme et variation de vélocité. Les anciens projets démarrent dans ce mode |
+| Arpégiateur | Une note à chaque pas actif. Ordre montant, descendant, aller-retour ou aléatoire sur une à quatre octaves |
+| Séquenceur | Déclenche toutes les notes tenues et leurs accords sur les pas actifs. Le motif s’arrête au relâchement de la dernière touche |
+| Horloge | La position et le tempo de la DAW pilotent la grille si disponibles pendant la lecture. À l’arrêt, le motif repart à la première touche. Cliquer sur BPM active le tempo interne de 30 à 300 BPM |
+| Pas et division | Glisser Pas de 1 à 32. Choisir la noire, croche, double ou triple croche, ou les triolets de croches et de doubles croches |
+| Gate | Durée de 5 à 100 % du pas. Les échantillons one-shot peuvent continuer après la fin de la note |
+| Humanisation | Variation de vélocité, avec un léger retard aléatoire des attaques rythmiques après le premier pas |
+| Accord et gamme | Les intervalles sont en demi-tons. La correction vers la gamme sélectionnée intervient après construction de l’accord. Deux notes identiques sont réunies |
+| Variation | Génère des silences, accents, transpositions et une durée de note. Conserve une fondamentale tous les huit pas. Annuler restaure le motif précédent |
+
+Cliquer sur un numéro pour activer ou couper ce pas. Glisser verticalement sa barre de vélocité (100 = vélocité originale) ou le nombre inférieur (±24 demi-tons). Maj affine le geste et le double-clic rétablit la valeur. Les pas grisés au-delà de la longueur restent mémorisés.
+
+Les notes générées alimentent les quatre couches en interne. Le plugin ne transmet pas de MIDI à une autre piste. Une touche de sélection SFZ dans l’une des banques reste accessible directement et est exclue des notes générées. Les réglages MIDI sont enregistrés avec les presets et projets. Un saut dans la chronologie ou un arrêt du transport en mode rythmique interrompt les notes en cours. Rejouer les notes pour relancer le motif.
 
 ## Couches et morphing XY en version 0.4.0
 

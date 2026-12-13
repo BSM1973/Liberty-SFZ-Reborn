@@ -42,6 +42,10 @@ public:
         }
         fresh=false;
     }
+    bool reserved(int n)const{
+        for(auto& e:part)if(e.bank.switches[n])return true;
+        return false;
+    }
     void on(int n,float velocity){
         if(n<0||n>127)return;
         for(int i=0;i<4;i++){

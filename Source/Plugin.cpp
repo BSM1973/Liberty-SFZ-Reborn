@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
 #include "Layers.h"
+#include "MidiTools.h"
 #include "DiskFiles.h"
 using namespace juce;
 namespace reborn {
@@ -10,6 +11,10 @@ const StringArray cats{"FELT PIANO","GRANULAR TEXTURE","ATMOSPHERIC PAD","HYBRID
 class Plugin final: public AudioProcessor {
 public:
  Layers rack;
+ Pattern pattern,publishedPattern;
+ MidiTools player;
+ std::atomic<int> playingStep{-1},hostTempo{0};
+ std::atomic<bool> panic{false};
  Engine& engine=rack.part[0];
  Settings audioSettings;
  Mix mix,publishedMix;
@@ -18,6 +23,7 @@ public:
  Paths paths{names[0]},requested=paths;
  RangedAudioParameter* xy[2]{};
  struct Recall {
+    Pattern pattern;
     Mix mix;
     Settings settings;
     float values[Count]{};
@@ -48,7 +54,7 @@ public:
  }
  ~Plugin() override {++generation;worker.removeAllJobs(true,-1);}
  String label(int i)const{return i<5?names[i]:File(library[i]).getFileNameWithoutExtension();}
- void publish(){SpinLock::ScopedLockType guard(control);published=settings;publishedMix=mix;}
+ void publish(){SpinLock::ScopedLockType guard(control);published=settings;publishedMix=mix;publishedPattern=pattern;}
  Bank readBank(String path,int ticket){
             if(path.isEmpty())return {};
             int id=names.indexOf(path);
@@ -113,7 +119,7 @@ public:
                     if(recall||previous[i]!=wanted[i])rack.part[i].reset();
                 }
                 currentSwitch=engine.articulation;zone=0;position=0;
-                if(recall)apply(*recall);
+                if(recall){player.clear();apply(*recall);}
             }
             status="READY";
         }catch(const std::exception& e){
@@ -123,7 +129,7 @@ public:
     });
  }
  void apply(const Recall& state){
-    settings=state.settings;mix=state.mix;french=state.french;publish();
+    settings=state.settings;pattern=state.pattern;mix=state.mix;french=state.french;publish();
     for(int i=0;i<Count;i++)params[i]->setValueNotifyingHost(state.values[i]);
     for(int i=0;i<2;i++)xy[i]->setValueNotifyingHost(state.xy[i]);
  }
@@ -137,27 +143,39 @@ public:
  const String getProgramName(int)override{return {};}
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
- void prepareToPlay(double fs,int)override{rack.prepare(fs);}
- void releaseResources()override{rack.reset();}
+ void prepareToPlay(double fs,int)override{player=MidiTools{};rack.prepare(fs);}
+ void releaseResources()override{rack.reset();player.clear();}
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
-    {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked()){audioSettings=published;rack.mix=publishedMix;}}
+    {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked()){audioSettings=published;rack.mix=publishedMix;player.cfg=publishedPattern;}}
     for(int i=0;i<Count;i++)audioSettings.p[i]=params[i]->convertFrom0to1(params[i]->getValue());
     rack.mix.x=xy[0]->getValue();rack.mix.y=xy[1]->getValue();
     rack.update(audioSettings,isNonRealtime());
     for(auto& e:rack.part){e.bend=pitch;e.mod=wheel;}
+    double bpm=0,ppq=std::numeric_limits<double>::quiet_NaN();
+    bool transport=false;
+    if(auto* host=getPlayHead())if(auto positionInfo=host->getPosition()){
+        if(auto tempo=positionInfo->getBpm())bpm=*tempo;
+        if(auto offset=positionInfo->getPpqPosition())ppq=*offset;
+        transport=positionInfo->getIsPlaying();
+    }
+    hostTempo.store(std::isfinite(bpm)&&bpm>0?roundToInt(jmin(999.,bpm)*10.):0);
+    if(panic.exchange(false)){player.clear();rack.reset();}
+    player.begin(rack,engine.sr,bpm,transport,ppq);
     int pos=0,n=out.getNumSamples();
     keys.processNextMidiBuffer(midi,0,n,true);
     auto render=[&](int stop){
         stop=jlimit(pos,n,stop);
-        if(stop>pos)rack.render(out.getWritePointer(0,pos),out.getWritePointer(1,pos),stop-pos);
-        pos=stop;
+        player.advance(rack,stop-pos,[&](int size){
+            rack.render(out.getWritePointer(0,pos),out.getWritePointer(1,pos),size);
+            pos+=size;
+        });
     };
     for(auto ev:midi){
         render(ev.samplePosition);auto m=ev.getMessage();
-        if(m.isNoteOn())rack.on(m.getNoteNumber(),m.getFloatVelocity());
-        else if(m.isNoteOff())rack.off(m.getNoteNumber());
-        else if(m.isAllNotesOff()||m.isAllSoundOff())rack.reset();
+        if(m.isNoteOn())player.down(rack,m.getNoteNumber(),m.getFloatVelocity());
+        else if(m.isNoteOff())player.up(rack,m.getNoteNumber());
+        else if(m.isAllNotesOff()||m.isAllSoundOff()){player.clear();rack.reset();}
         else for(auto& e:rack.part){
             if(m.isPitchWheel()){e.bend=(m.getPitchWheelValue()-8192)/8192.;pitch=float(e.bend);}
             else if(m.isControllerOfType(1)){e.mod=m.getControllerValue()/127.;wheel=float(e.mod);}
@@ -166,12 +184,13 @@ public:
             else if(m.isAftertouch())e.pressure=m.getAfterTouchValue()/127.;
         }
     }
-    render(n);currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
+    render(n);playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset){
     ScopedLock guard(ui);XmlElement x("Reborn");
     x.setAttribute("bank",paths[0]);
+    x.setAttribute("midi",String(pattern.serialise()));
     x.setAttribute("fr",int(french));x.setAttribute("morph",int(mix.morph));
     x.setAttribute("x",double(xy[0]->getValue()));x.setAttribute("y",double(xy[1]->getValue()));
     for(int i=0;i<4;i++){
@@ -206,6 +225,7 @@ public:
     }
     if(!in||!isPositiveAndBelow(s.routes,5)||s.voices<1||s.voices>64||!isPositiveAndBelow(s.filter,4)||!isPositiveAndBelow(s.curve,4)||!isPositiveAndBelow(s.shape,4)||!isPositiveAndBelow(s.mode,3))return;
     auto state=std::make_shared<Recall>();state->settings=s;
+    if(x->hasAttribute("midi")&&!state->pattern.parse(x->getStringAttribute("midi").toStdString()))return;
     auto bounded=[](double v,double lo,double hi){return float(std::isfinite(v)?jlimit(lo,hi,v):lo);};
     for(int i=0;i<Count;i++)
         state->values[i]=bounded(x->getDoubleAttribute("p"+String(i),params[i]->getDefaultValue()),0,1);
@@ -234,7 +254,7 @@ public:
     if(wanted[0].isEmpty()||(index!=0&&index!=4))return;
     for(auto& path:wanted)if(path.isNotEmpty()&&!names.contains(path)&&
         (!File::isAbsolutePath(path)||!path.endsWithIgnoreCase(".sfz")))return;
-    if(!preset){favs=stars;apply(*state);state.reset();}
+    if(!preset){favs=stars;apply(*state);panic=true;state.reset();}
     loadSet(wanted,state);
  }
  bool hasEditor()const override{return true;}
