@@ -1,4 +1,6 @@
 #pragma once
+#include "Stream.h"
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -10,9 +12,17 @@
 namespace reborn {
 using std::string;
 constexpr double tau=6.283185307179586;
-struct Sample { std::vector<float> l,r; double rate=44100; };
+struct Sample {
+    std::vector<float> l,r,tailL,tailR;
+    double rate=44100;
+    int file=-1,frames=0;
+    int size()const{return file<0?int(l.size()):frames;}
+};
 enum class Trigger { attack, keyUp, release };
 struct Region {
+    int sw=-1,down=-1,up=-1,group=0,offBy=0;
+    double lowRand=0,highRand=1;
+    bool fastOff=true;
     int length=1,position=1;
     Trigger trigger=Trigger::attack;
     double attack=-1,decay=-1,sustainLevel=-1,release=-1;
@@ -20,7 +30,14 @@ struct Region {
     double tuning=0,gain=1,pan=0;
     bool loop=false,one=false,sustain=false;
 };
-struct Bank { std::vector<Sample> samples; std::vector<Region> zones; };
+struct Bank {
+    std::vector<Sample> samples;
+    std::vector<Region> zones;
+    std::shared_ptr<StreamCache> stream;
+    std::array<bool,128> switches{},sticky{};
+    std::array<string,128> labels{};
+    int initial=-1;
+};
 inline int key(string s) {
     auto i=string("C D EF G A B").find(char(std::toupper((unsigned char)s.at(0))));
     if(i==string::npos || s[0]==' ') return std::stoi(s);
@@ -48,6 +65,20 @@ template<class Read> Bank parse(string src,Read read) {
         z.pan=std::clamp(num("pan")/100,-1.,1.);
         if(!std::isfinite(z.pan+z.tuning+z.gain)||std::abs(z.tuning)>240||z.root<0||z.root>127)
             throw std::runtime_error("Invalid region");
+        z.group=get("group",0);z.offBy=get("off_by",0);
+        z.fastOff=current["off_mode"]!="normal";
+        z.sw=note("sw_last",-1);z.down=note("sw_down",-1);z.up=note("sw_up",-1);
+        int start=note("sw_default",-1);
+        if(start>=0&&start<=127)b.initial=start;
+        for(int k:{z.sw,z.down,z.up}){
+            if(k< -1||k>127)throw std::runtime_error("Invalid SFZ keyswitch");
+            if(k<0)continue;
+            b.switches[k]=true;
+            if(k==z.sw)b.sticky[k]=true;
+            if(current.count("sw_label"))b.labels[k]=current["sw_label"];
+        }
+        z.lowRand=num("lorand");z.highRand=current.count("hirand")?num("hirand"):1.;
+        if(!(z.lowRand>=0&&z.highRand<=1&&z.lowRand<=z.highRand))throw std::runtime_error("Invalid SFZ random range");
         z.length=std::max(1,get("seq_length",1));
         z.position=get("seq_position",1);
         if(z.position<1||z.position>z.length)throw std::runtime_error("Invalid seq_position");

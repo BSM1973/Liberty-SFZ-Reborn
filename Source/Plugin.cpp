@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
 #include "Engine.h"
+#include "DiskFiles.h"
 using namespace juce;
 namespace reborn {
 const StringArray names{"Aurora Felt","Glass Atlas","Nocturne Air","Signal Bloom","Sub Meridian"};
@@ -13,7 +14,7 @@ public:
  StringArray library=names,favs;
  int selected=0;
  String status="READY";
- std::atomic<int> zone{0},generation{0};
+ std::atomic<int> currentSwitch{-1},zone{0},generation{0};
  std::atomic<float> position{0},pitch{0},wheel{0};
  RangedAudioParameter* params[Count]{};
  Settings settings;
@@ -43,26 +44,38 @@ public:
             else{
                 File sfz(path);
                 if(!sfz.existsAsFile()||sfz.getSize()>16000000)throw std::runtime_error("Missing or oversized SFZ");
-                AudioFormatManager fm;fm.registerBasicFormats();
+                auto disk=std::make_shared<DiskFiles>();
                 int64 total=0;
                 next=parse(SfzSource::load(fs::u8path(path.toStdString())),[&](string file){
                     File f=sfz.getParentDirectory().getChildFile(String::fromUTF8(file.c_str()));
-                    std::unique_ptr<AudioFormatReader> reader(fm.createReaderFor(f));
+                    std::unique_ptr<AudioFormatReader> reader(disk->formats.createReaderFor(f));
                     if(!reader||reader->lengthInSamples<2||reader->lengthInSamples>120000000||reader->sampleRate<1000||reader->sampleRate>768000)
                         throw std::runtime_error("Cannot read "+file);
                     int n=int(reader->lengthInSamples);
                     int ch=reader->numChannels>1?2:1;
-                    total+=int64(n)*ch;
+                    const bool stream=n>131072;
+                    constexpr int page=StreamCache::page;
+                    total+=int64(stream?2*page+1:n)*ch;
                     if(total>256000000||ticket!=generation)throw std::runtime_error("Bank too large or cancelled");
-                    AudioBuffer<float> data(ch,n);
-                    if(!reader->read(&data,0,n,0,true,true))throw std::runtime_error("Decode failed");
-                    Sample s;s.rate=reader->sampleRate;s.l.assign(data.getReadPointer(0),data.getReadPointer(0)+n);
-                    if(ch==2)s.r.assign(data.getReadPointer(1),data.getReadPointer(1)+n);
+                    Sample s;s.rate=reader->sampleRate;
+                    auto part=[&](int start,int count,auto& l,auto& r){
+                        AudioBuffer<float> data(ch,count);
+                        if(!reader->read(&data,0,count,start,true,true))throw std::runtime_error("Decode failed");
+                        l.assign(data.getReadPointer(0),data.getReadPointer(0)+count);
+                        if(ch==2)r.assign(data.getReadPointer(1),data.getReadPointer(1)+count);
+                    };
+                    part(0,stream?page+1:n,s.l,s.r);
+                    if(stream){
+                        part(n-page,page,s.tailL,s.tailR);
+                        s.frames=n;s.file=int(disk->files.size());disk->files.push_back(f);
+                    }
                     return s;
                 });
+                if(!disk->files.empty())next.stream=std::make_shared<StreamCache>(
+                    [disk](int id,int at,float* l,float* r){return disk->read(id,at,l,r);});
             }
             ScopedLock guard(ui);if(ticket!=generation)return;
-            {ScopedLock audio(getCallbackLock());engine.reset();std::swap(engine.bank,next);zone=0;position=0;}
+            {ScopedLock audio(getCallbackLock());std::swap(engine.bank,next);engine.reset();currentSwitch=engine.articulation;zone=0;position=0;}
             library.addIfNotAlreadyThere(path);selected=library.indexOf(path);status="READY";
         }catch(const std::exception& e){ScopedLock guard(ui);if(ticket==generation)status=String::fromUTF8(e.what());}
     });
@@ -83,6 +96,7 @@ public:
     ScopedNoDenormals no;
     {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked())engine.cfg=published;}
     for(int i=0;i<Count;i++)engine.cfg.p[i]=params[i]->convertFrom0to1(params[i]->getValue());
+    engine.offline=isNonRealtime();
     engine.bend=pitch;engine.mod=wheel;
     int pos=0,n=out.getNumSamples();
     keys.processNextMidiBuffer(midi,0,n,true);
@@ -102,7 +116,7 @@ public:
         else if(m.isChannelPressure())engine.pressure=m.getChannelPressureValue()/127.;
         else if(m.isAftertouch())engine.pressure=m.getAfterTouchValue()/127.;
     }
-    render(n);zone=engine.region;position=float(engine.cursor);midi.clear();
+    render(n);currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{
     ScopedLock guard(ui);XmlElement x("Reborn");

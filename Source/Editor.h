@@ -8,6 +8,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  float origin=0,startValue=0;
  bool favourites=false,zoom=false;
  std::vector<int> rows;
+ int lastSize=-1,lastCategory=-1;
+ String lastQuery;
+ StringArray lastStars;
+ bool lastFavourites=false;
  using Box=Rectangle<int>;
  struct Dial {int id,x,y;};
  std::vector<Dial> knobs;
@@ -23,9 +27,18 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void timerCallback()override{repaint();}
  void filterList(){
-    rows.clear();
-    for(int i=0;i<p.library.size();i++)
-        if((!favourites||p.favs.contains(p.library[i]))&&(!category||category==jmin(i,5)+1)&&p.label(i).containsIgnoreCase(search.getText()))rows.push_back(i);
+    auto query=search.getText();
+    if(lastSize!=p.library.size()||lastCategory!=category||lastFavourites!=favourites||
+       lastQuery!=query||(favourites&&lastStars!=p.favs)){
+        lastSize=p.library.size();lastCategory=category;lastFavourites=favourites;
+        lastQuery=query;lastStars=p.favs;
+        rows.clear();
+        for(int i=0;i<lastSize;i++){
+            if(favourites&&!p.favs.contains(p.library[i]))continue;
+            if(category&&category!=jmin(i,5)+1)continue;
+            if(query.isEmpty()||p.label(i).containsIgnoreCase(query))rows.push_back(i);
+        }
+    }
     scroll=jlimit(0,jmax(0,int(rows.size())-5),scroll);
  }
  void star(int i){auto a=p.library[i];if(p.favs.contains(a))p.favs.removeString(a);else p.favs.add(a);}
@@ -37,15 +50,26 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void choose(){
     chooser=std::make_unique<FileChooser>("Open SFZ",File{},"*.sfz");
-    chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe=Component::SafePointer<Editor>(this)](const FileChooser& c){
-        if(safe&&c.getResult().existsAsFile())safe->importBank(c.getResult().getFullPathName());
+    chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::canSelectMultipleItems,[safe=Component::SafePointer<Editor>(this)](const FileChooser& c){
+        StringArray paths;
+        for(auto f:c.getResults())if(f.existsAsFile())paths.add(f.getFullPathName());
+        if(safe)safe->filesDropped(paths,0,0);
     });
  }
- void importBank(String path){
-    ScopedLock guard(p.ui);category=0;favourites=false;search.clear();scroll=p.library.size();p.load(path);
+ bool isInterestedInFileDrag(const StringArray& files)override{
+    for(auto& path:files)if(path.endsWithIgnoreCase(".sfz"))return true;
+    return false;
  }
- bool isInterestedInFileDrag(const StringArray& files)override{return files.size()==1&&files[0].endsWithIgnoreCase(".sfz");}
- void filesDropped(const StringArray& files,int,int)override{if(isInterestedInFileDrag(files))importBank(files[0]);}
+ void filesDropped(const StringArray& files,int,int)override{
+    ScopedLock guard(p.ui);
+    String first;
+    for(auto& path:files)if(path.endsWithIgnoreCase(".sfz")){
+        if(first.isEmpty())first=path;
+        p.library.addIfNotAlreadyThere(path);
+    }
+    if(first.isEmpty())return;
+    category=0;favourites=false;search.clear();scroll=p.library.indexOf(first);stop(preview);p.load(first);
+ }
  void layout(){
     knobs={{Master,1782,68},{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};
     if(tab==0)knobs.insert(knobs.end(),{{Attack,487,913},{Decay,598,913},{Sustain,710,913},{Release,821,913},{Cutoff,1088,913},{Resonance,1277,913}});
@@ -101,7 +125,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void waveform(Graphics& g){
     auto& bank=p.engine.bank;
     int z=jlimit(0,int(bank.zones.size())-1,p.zone.load());
-    auto& sample=bank.samples[bank.zones[z].sample].l;
+    auto& source=bank.samples[bank.zones[z].sample];auto& sample=source.l;
     Box b=zoom?Box(416,309,1008,636):Box(424,374,994,242);
     int x=b.getX()+29,w=b.getWidth()-62,y=b.getCentreY();
     fill(g,b,Colour(0xff101b2c));
@@ -109,10 +133,17 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     for(int j=1;j<8;j++)g.drawVerticalLine(b.getX()+j*b.getWidth()/8,float(b.getY()),float(b.getBottom()));
     for(int j=1;j<5;j++)g.drawHorizontalLine(b.getY()+j*b.getHeight()/5,float(b.getX()),float(b.getRight()));
     for(int i=0;i<238;i++){
-        float peak=0;for(int j=0;j<48;j++)peak=jmax(peak,std::abs(sample[(i*48+j)*sample.size()/(238*48)]));
+        float peak=0;
+        for(int j=0;j<48;j++){
+            auto pos=(size_t(i*48+j)*source.size())/(238*48);
+            if(pos<sample.size())peak=jmax(peak,std::abs(sample[pos]));
+            else if(pos+source.tailL.size()>=size_t(source.frames))
+                peak=jmax(peak,std::abs(source.tailL[pos+source.tailL.size()-source.frames]));
+        }
         float a=jlimit(1.f,b.getHeight()*.42f,peak*b.getHeight()*.58f);
         g.setColour(cyan.interpolatedWith(violet,i/238.f));g.fillRect(float(x+i*w/238),y-a,2.7f,2*a);
     }
+    if(source.file>=0)text(g,b,"STREAM   /   HEAD + TAIL",19,cyan);
     for(int i:{Start,End}){
         int pos=x+int(w*val(i)*.01f);
         fill(g,{pos,b.getY()+36,1,b.getHeight()-42},i==Start?cyan:violet);
@@ -229,6 +260,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             auto label=b.withTrimmedTop(74).withHeight(23).reduced(10,0);
             fill(g,label,Colour(0xffd5deeb));text(g,label,"C"+String(n/12-1),17,back);
         }
+        if(p.engine.bank.switches[n])fill(g,{b.getX()+4,b.getY()+3,b.getWidth()-8,9},p.currentSwitch.load()==n?cyan:violet);
         if(p.keys.isNoteOnForChannels(65535,n)){
             g.setColour(cyan.withAlpha(.64f));g.fillRoundedRectangle(b.toFloat(),5);
         }
@@ -246,7 +278,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     g.drawImageAt(pages[tab],0,0);
     badge(g,{1388,47,184,43},"MIDI   /   AUDIO",true);
     fill(g,{45,1213,1350,33},Colour(0xff0d111a));
-    text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+p.status,17,cyan,false,true);
+    auto& bank=p.engine.bank;
+    String info=p.status;
+    if(bank.stream)info+="    /    STREAM    GAPS (frames) "+String(bank.stream->misses.load())+"    ERR "+String(bank.stream->errors.load());
+    int sw=p.currentSwitch.load();
+    if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
+    text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+info,17,cyan,false,true);
     if(s.mute)badge(g,{1614,43,44,48},"M",true);
     library(g);layout();centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
@@ -266,7 +303,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     layout();filterList();
     if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
     if(at(1386,45,190,49)){
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.2.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
+        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn","0.3.0   /   Liberty Music Software\nDrop an SFZ here. Drag dials vertically. Double-click to reset.\nL = loop, R = reverse. Changes to trim apply to new notes.");return;
     }
     if(at(1610,32,49,72))s.mute=!s.mute;
     if(at(1770,509,44,44))for(int i=Character;i<=Texture;i++){p.params[i]->beginChangeGesture();set(i,specs[i].def);p.params[i]->endChangeGesture();}
@@ -274,13 +311,16 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(at(43,385,317,47)){StringArray options=cats;options.insert(0,"All categories");menu(options,[this](int i){category=i;scroll=0;});}
     if(at(43,480,317,415)){
         int k=scroll+(y-480)/83;
-        if(k<int(rows.size())){int i=rows[k];if(x>311)star(i);else p.load(p.library[i]);}
+        if(k<int(rows.size())){int i=rows[k];if(x>311)star(i);else{stop(preview);p.load(p.library[i]);}}
     }
     if(at(43,941,317,54))choose();
     if(at(1770,256,43,42))star(p.selected);
     if(at(1480,415,43,43)||at(1771,415,44,43)){
-        int n=p.library.size();int id=(p.selected+(x<1600?-1:1)+n)%n;
-        p.load(p.library[id]);scroll=jmax(0,id-4);category=0;favourites=false;search.clear();
+        if(rows.empty())return;
+        int n=int(rows.size());
+        auto it=std::find(rows.begin(),rows.end(),p.selected);
+        int k=it==rows.end()?(x<1600?n-1:0):(int(it-rows.begin())+(x<1600?-1:1)+n)%n;
+        stop(preview);p.load(p.library[rows[k]]);scroll=jlimit(jmax(0,k-4),k,scroll);
     }
     if(at(1686,1133,106,38))oct=jlimit(-1,6,oct+(x<1723?-1:x>1754?1:0));
     if(at(44,1082,142,111)){drag=x<115?-2:-3;mouseDrag(e);return;}

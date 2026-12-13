@@ -1,0 +1,7 @@
+// C2 selects Soft, D2 Bright, E2 random. C3 to C6 play the instrument.
+<global> sw_lokey=C2 sw_hikey=E2 sw_default=C2 lokey=C3 hikey=C6 pitch_keycenter=C4
+<region> sw_last=C2 sw_label=Soft sample=Soft.wav
+<region> sw_last=D2 sw_label=Bright sample=Bright.wav
+<group> sw_last=E2 sw_label=Random
+<region> hirand=0.5 sample=Soft.wav
+<region> lorand=0.5 sample=Bright.wav

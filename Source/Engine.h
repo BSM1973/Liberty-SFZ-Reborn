@@ -43,6 +43,7 @@ struct Ring {
  }
 };
 struct Voice {
+ unsigned event=0;
  int key=-1,region=0;
  double pos=0,age=0,velocity=0,env=0,drop=0,slide=0,step=0,amp=0,pan=0;
  double attack=0,decay=0,level=1,release=0;
@@ -53,12 +54,15 @@ struct Engine {
  Bank bank;
  Settings cfg;
  double sr=44100,bend=0,mod=0,pressure=0,phase=0,lfo=0;
- bool sustain=false;
+ bool sustain=false,offline=false;
+ int articulation=-1;
+ unsigned rng=1234567,event=0;
  Voice voice[64];
  Ring delays[2][4];
  double state[2][4]{},tone[2]{};
  struct KeyState {
     unsigned next=0,step=0;
+    struct Selection {double random=0;int sw=-1;} selection,pendingSelection;
     double velocity=0,pendingVelocity=0;
     unsigned pendingStep=0;
     bool down=false,pending=false;
@@ -66,7 +70,7 @@ struct Engine {
  std::array<KeyState,128> notes{};
  int last=-1,region=0;
  double cursor=0;
- void reset(){notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
+ void reset(){articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
  void prepare(double fs){
     sr=fs;reset();for(auto& ch:delays)for(auto& d:ch)d.prepare(sr);
     for(auto& ch:state)for(auto& x:ch)x=0;
@@ -75,12 +79,13 @@ struct Engine {
     if(n<0||n>127||!notes[n].down)return;
     auto& key=notes[n];
     key.down=false;
+    if(bank.switches[n])return;
     for(auto& v:voice)if(v.key==n && !bank.zones[v.region].one && cfg.mode!=1){
         if(sustain)v.pedal=true;else v.released=true;
     }
-    fire(n,key.velocity,key.step,Trigger::keyUp);
-    if(sustain){key.pending=true;key.pendingVelocity=key.velocity;key.pendingStep=key.step;}
-    else fire(n,key.velocity,key.step,Trigger::release);
+    fire(n,key.velocity,key.step,key.selection,Trigger::keyUp);
+    if(sustain){key.pending=true;key.pendingSelection=key.selection;key.pendingVelocity=key.velocity;key.pendingStep=key.step;}
+    else fire(n,key.velocity,key.step,key.selection,Trigger::release);
  }
  void pedal(bool down){
     if(sustain==down)return;
@@ -89,18 +94,27 @@ struct Engine {
     for(auto& v:voice)if(v.pedal){v.released=true;v.pedal=false;}
     for(int n=0;n<128;n++)if(notes[n].pending){
         auto& key=notes[n];key.pending=false;
-        fire(n,key.pendingVelocity,key.pendingStep,Trigger::release);
+        fire(n,key.pendingVelocity,key.pendingStep,key.pendingSelection,Trigger::release);
     }
  }
  void on(int n,float velocity){
     if(n<0||n>127)return;
     auto& key=notes[n];
+    if(bank.switches[n]){
+        key.down=true;
+        if(bank.sticky[n])articulation=n;
+        return;
+    }
+    if(articulation<0)articulation=bank.initial;
+    rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
+    key.selection={rng/4294967296.,articulation};
     key.velocity=cfg.velocity(velocity);
     key.step=key.next++;
     key.down=true;
-    fire(n,key.velocity,key.step,Trigger::attack);
+    fire(n,key.velocity,key.step,key.selection,Trigger::attack);
  }
- void fire(int n,double vel,unsigned step,Trigger trigger){
+ void fire(int n,double vel,unsigned step,KeyState::Selection selection,Trigger trigger){
+    ++event;
     int level=std::max(1,int(std::round(vel*127)));
     double carry=0;bool overlap=false;
     bool first=true;
@@ -108,10 +122,12 @@ struct Engine {
         auto& z=bank.zones[i];
         if(z.trigger!=trigger||int(step%unsigned(z.length))+1!=z.position)continue;
         if(n<z.lo||n>z.hi||level<z.lv||level>z.hv)continue;
-        int len=int(bank.samples[z.sample].l.size());
+        if((z.sw>=0&&z.sw!=selection.sw)||(z.down>=0&&!notes[z.down].down)||(z.up>=0&&notes[z.up].down))continue;
+        if(selection.random<z.lowRand||selection.random>=z.highRand)continue;
+        int len=bank.samples[z.sample].size();
         int a=std::clamp(z.offset,0,len),b=z.end<0?len:std::min(len-1,z.end)+1;
         if(b-a<2)continue;
-        int start=a+int((b-a)*cfg.p[Start]/100.),end=a+int((b-a)*cfg.p[End]/100.);
+        int start=a+int(double(b-a)*cfg.p[Start]/100.),end=a+int(double(b-a)*cfg.p[End]/100.);
         if(end<=start+1)continue;
         if(first&&trigger==Trigger::attack){
             first=false;
@@ -120,12 +136,19 @@ struct Engine {
                 if(cfg.legato){carry=std::max(carry,v.env);v.key=-1;}
             }
         }
+        if(z.group>0)for(auto& old:voice){
+            if(old.key<0||old.event==event)continue;
+            auto& prev=bank.zones[old.region];
+            if(prev.offBy!=z.group)continue;
+            old.released=true;old.pedal=false;
+            if(prev.fastOff)old.drop=std::max(1e-10,old.env/(.006*sr));
+        }
         Voice* slot=voice;
         for(int k=0;k<cfg.voices;k++){
             if(voice[k].key<0){slot=voice+k;break;}
             if(voice[k].age>slot->age)slot=voice+k;
         }
-        auto& v=*slot;v=Voice{};v.key=n;v.a=start;v.b=end;v.region=region=i;
+        auto& v=*slot;v=Voice{};v.event=event;v.key=n;v.a=start;v.b=end;v.region=region=i;
         v.pos=cfg.reverse?end-1:start;v.velocity=vel;v.env=carry;
         if(overlap&&last>=0)v.slide=last-n;
         if(carry>0)v.age=z.attack<0?cfg.p[Attack]*.001:z.attack*cfg.p[Attack]/specs[Attack].def;
@@ -167,9 +190,11 @@ struct Engine {
         double dt=frames/sr;
         phase+=dt*p[Rate];phase-=std::floor(phase);
         lfo+=(cfg.wave(phase)*p[Depth]*.01-lfo)*dt/(dt+.001*p[Lag]);
+        int active[64],used=0;
         double cut=0,texture=p[Texture]*.01;
         for(int i=0;i<cfg.voices;i++){
             auto& v=voice[i];if(v.key<0)continue;
+            active[used++]=i;
             auto& z=bank.zones[v.region];auto& s=bank.samples[z.sample];
             double src[]={lfo,v.velocity,mod,pressure},dest[5]{};
             for(int q=0;q<cfg.routes;q++){
@@ -181,6 +206,7 @@ struct Engine {
             v.slide*=p[Glide]>0?std::exp(-dt*1000/p[Glide]):0.;
             double pitch=v.key-z.root+z.tuning+p[Transpose]+bend*p[Bend]+v.slide+dest[2]*12+lfo*(mod+.002*p[Motion]);
             v.step=std::exp2(pitch/12)*s.rate/sr*(cfg.reverse?-1:1);
+            if(s.file>=0)bank.stream->ahead(i,s.file,int(std::clamp(v.pos,0.,double(s.frames-1))),s.frames,v.step>0?1:-1);
             // Region times are expressed in seconds. Panel controls scale
             // authored values relative to their initial settings.
             v.attack=z.attack<0?p[Attack]*.001:z.attack*p[Attack]/specs[Attack].def;
@@ -194,8 +220,8 @@ struct Engine {
         double gain=cfg.mute?0:std::pow(10.,p[Master]/20.);
         for(int j=0;j<frames;j++){
             double y[2]{};
-            for(int i=0;i<cfg.voices;i++){
-                auto& v=voice[i];if(v.key<0)continue;
+            for(int index=0;index<used;index++){
+                int i=active[index];auto& v=voice[i];if(v.key<0)continue;
                 auto& z=bank.zones[v.region];auto& s=bank.samples[z.sample];
                 int a=v.a,b=v.b;
                 if(z.loop&&v.looping){
@@ -206,6 +232,8 @@ struct Engine {
                     if(!v.looping){v.key=-1;continue;}
                     v.pos=a+std::fmod(std::fmod(v.pos-a,b-a)+(b-a),b-a);
                 }
+                // A direction change can occur between a step and the next boundary check.
+                if(v.pos<v.a||v.pos>=v.b)v.pos=v.step>0?v.a:v.b-1;
                 int t=int(v.pos),u=std::min(v.b-1,t+1);
                 if(v.released){
                     if(!v.drop)v.drop=std::max(1e-10,v.env/std::max(1.,sr*v.release));
@@ -214,11 +242,21 @@ struct Engine {
                 else v.env=v.decay<=0?v.level:1-(1-v.level)*std::min(1.,(v.age-v.attack)/v.decay);
                 double fade=1;
                 if(!v.looping&&p[Fade]>0)fade=std::min(1.,(v.step>0?b-v.pos:v.pos-a)/std::abs(v.step)*1000/(sr*p[Fade]));
-                for(int c=0;c<2;c++){
-                    auto& data=c&&!s.r.empty()?s.r:s.l;
-                    y[c]+=(data[t]+(data[u]-data[t])*(v.pos-t))*v.env*v.amp*fade*(1+(c?1:-1)*v.pan);
+                double left=0,right=0,f=v.pos-t;
+                if(s.file>=0&&t>=StreamCache::page&&t<s.frames-StreamCache::page){
+                    bank.stream->get(i,s.file,t,u==t?0.:f,offline,left,right);
+                }else{
+                    const bool tail=s.file>=0&&t>=s.frames-StreamCache::page;
+                    const int base=tail?s.frames-StreamCache::page:0;
+                    const auto& aL=tail?s.tailL:s.l;
+                    const auto& aR=tail?s.tailR:s.r;
+                    left=aL[t-base]+(aL[u-base]-aL[t-base])*f;
+                    right=aR.empty()?left:aR[t-base]+(aR[u-base]-aR[t-base])*f;
                 }
-                if(v.region==region)cursor=v.pos/s.l.size();
+                const double gainVoice=v.env*v.amp*fade;
+                y[0]+=left*gainVoice*(1-v.pan);
+                y[1]+=right*gainVoice*(1+v.pan);
+                if(v.region==region)cursor=v.pos/s.size();
                 v.age+=1/sr;v.pos+=v.step;
             }
             for(int c=0;c<2;c++){

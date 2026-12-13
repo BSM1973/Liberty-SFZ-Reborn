@@ -1,6 +1,6 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.2.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.3.0, JUCE et C++17.
 
 [Compilations et téléchargements](https://github.com/BSM1973/Liberty-SFZ-Reborn/actions/workflows/build.yml)
 
@@ -33,13 +33,26 @@ La version 0.2.0 ajoute les fonctions suivantes.
 - Déclenchement de `trigger=release_key` à la levée de la touche et de `trigger=release` à la fin de la tenue par la pédale CC64. Une seule libération différée est mémorisée par note. Les sons de relâchement sont joués une fois.
 - Lecture des paramètres `ampeg_attack`, `ampeg_decay`, `ampeg_sustain` et `ampeg_release`. Si une région définit une valeur, le potentiomètre correspondant la multiplie par le rapport entre le réglage courant et sa valeur initiale. Un temps nul défini dans le SFZ reste donc nul. Les autres paramètres suivent la façade directement.
 
+## Version 0.3.0
+
+- Sélectionner plusieurs SFZ dans la boîte de dialogue ou les déposer ensemble sur la fenêtre. Le premier se charge. Les autres restent accessibles dans la bibliothèque. Les flèches suivent la recherche, la catégorie et le filtre des favoris.
+- Ouvrir [Articulations.sfz](Examples/Articulations.sfz) avec les deux WAV. Jouer C4, puis D2 et de nouveau C4. Le son passe de Soft à Bright. E2 active un tirage aléatoire entre les deux prises à chaque note. C2 rétablit Soft. Le do central correspond ici au numéro MIDI 60.
+- Les touches de sélection sont repérées en violet. La sélection mémorisée est en cyan. Le moteur reconnaît les notes explicitement référencées par sw_last, sw_down et sw_up. Il gère une seule sélection persistante, avec sw_default et sw_label. Les bornes sw_lokey et sw_hikey ne réservent pas les touches intermédiaires.
+- Les régions partagent un tirage par note avec lorand et hirand. Un group positif coupe les voix antérieures associées par off_by, en 6 ms ou suivant leur relâchement pour off_mode=normal.
+
+### Streaming disque
+
+Au-delà de 131 072 trames par fichier, le lecteur garde en mémoire les 8 193 premières et les 8 192 dernières trames. Un cache de 12 Mio par banque active contient trois pages stéréo par voix, avec au plus 64 fichiers ouverts par le décodeur. La forme d’onde des fichiers longs montre uniquement le début et la fin. Les voix inactives sont exclues de la boucle de mixage par échantillon.
+
+Les accès au disque passent par un fil séparé. En temps réel, une page en retard entraîne un silence pour la voix concernée. GAPS compte les trames de voix manquantes et ERR les erreurs de lecture. Les sauts, les boucles internes et les fortes transpositions peuvent demander des pages non préchargées. Lorsqu’un hôte signale un export hors temps réel, le rendu attend les pages. Les indicateurs repartent de zéro au chargement suivant.
+
 ## Périmètre SFZ
 
-Lecture en mémoire, avec un plafond de 256 millions de valeurs audio décodées par banque. Utiliser de préférence des WAV mono ou stéréo. Les fichiers identiques référencés par le même chemin sont partagés.
+Le préchargement est limité à 256 millions de valeurs audio par banque. Utiliser de préférence des WAV mono ou stéréo. Les fichiers identiques référencés par le même chemin sont partagés.
 
 Prise en charge partielle des sections control, global, master, group et region. Opcodes implémentés dans [Bank.h](Source/Bank.h) : default_path, sample, key, lokey, hikey, pitch_keycenter, lovel, hivel, volume, pan, transpose, tune, offset, end, loop_mode, loop_start, loop_end.
 
-Les autres opcodes sont ignorés. Les scripts, les sélections aléatoires, les articulations complexes et les autres modes de déclenchement peuvent donc produire un rendu incorrect. Pas de streaming disque. Le chargement est asynchrone, attendre READY avant de lancer un rendu.
+Les autres opcodes sont ignorés. Les scripts, les articulations complexes et les autres modes de déclenchement peuvent donc produire un rendu incorrect. Le chargement est asynchrone, attendre READY avant de lancer un rendu.
 
 ## Compilation
 
