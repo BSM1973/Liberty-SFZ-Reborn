@@ -1,6 +1,6 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.6.0, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.0, JUCE et C++17.
 
 ## Sample Lab 02 en version 0.6.0
 
@@ -66,7 +66,7 @@ Le français est sélectionné à la première ouverture. Le sélecteur Françai
 | Sample Lab | Agrandissement, début et fin en pourcentage, fondu final, transposition, lecture inversée, boucle et lecture unique. La découpe prend effet à la prochaine note |
 | Modulation | LFO, formes, phase, lissage et quatre routages bipolaires. Le dernier emplacement de voix actif pilote les destinations globales Cutoff et Texture |
 | Performance | Courbe de vélocité, pression globale, plage de pitch bend, 1 à 64 voix, glide et legato monophonique |
-| FX Rack | Saturation, délai et réverbération. Les flèches changent l’ordre des traitements |
+| FX Rack | Dix inserts stéréo réordonnables : saturation, délai ping-pong, réverbération, égaliseur 8 bandes, compresseur, chorus, phaser, flanger, shimmer et bitcrusher. Chaque insert possède ses commandes et son bypass. Le limiteur master protège le signal après le mélange des quatre couches. Les anciennes sessions gardent leur réglage des trois effets d’origine. |
 
 Character agit sur la fréquence du filtre, Motion sur le vibrato, Space sur le mélange de la réverbération et Texture sur la saturation avant le rack. Les graphes de filtre et d’enveloppe sont schématiques. Le clavier reçoit les notes des 16 canaux MIDI. CC1 contrôle la modulation et CC64 la pédale.
 
