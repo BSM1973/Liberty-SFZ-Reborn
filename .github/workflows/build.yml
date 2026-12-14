@@ -93,3 +93,9 @@ jobs:
           name: Liberty-SFZ-Reborn-MIDI-Audio
           path: build/previews/audio-status/*.png
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-Audition
+          path: build/previews/audition/*.png
+          if-no-files-found: error

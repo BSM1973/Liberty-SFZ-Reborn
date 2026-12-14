@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
 #include "Layers.h"
+#include "Audition.h"
 #include "MidiTools.h"
 #include "InputMonitor.h"
 #include "DiskFiles.h"

@@ -153,7 +153,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     g.setColour(c);g.strokePath(path,PathStrokeType(2.4f));
  }
- Box waveBox()const{return zoom?Box(416,374,1008,565):Box(424,374,994,242);}
+ #include "AuditionPage.h"
+ #include "SampleTransport.h"
+ Box waveBox()const{return zoom?Box(416,374,1008,541):Box(424,374,994,242);}
  int waveX(double fraction)const{
     const auto b=waveBox();
     return b.getX()+29+roundToInt(jlimit(0.,1.,fraction)*(b.getWidth()-62));
@@ -241,25 +243,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             text(g,{422,284,798,52},p.label(p.selected),48,white,true,true);
             text(g,{424,337,798,26},cats[jmin(5,p.selected)],18,white,false,true);
         }
-        fill(g,{1100,658,325,49},back);
-        const int regions=int(p.engine.bank.zones.size());
-        const int shownRegion=jlimit(0,regions-1,p.zone.load());
-        const auto count=regions==1?tr(" RÉGION"," REGION"):tr(" RÉGIONS"," REGIONS");
-        text(g,{1100,658,325,49},String(regions)+count+"   /   "+(p.selected<5?tr("DÉMO","DEMO"):String("SFZ")),17,white);
-        badge(g,{421,663,173,40},preview<0?tr("Préécoute","Play preview"):String("Stop"),true);
-        if(s.loop)badge(g,{604,663,42,40},"L",true);
-        if(s.reverse)badge(g,{656,663,42,40},"R",true);
-        if(tab==1){
-            bool enabled=val(GranularOn)>.5f;
-            badge(g,{715,663,184,40},tr("Granulaire","Granular"),enabled);
-            badge(g,{910,663,157,40},tr("Gel","Freeze"),enabled&&s.mode!=1&&val(GrainFreeze)>.5f);
-        }
-        if(tab==0){
-            if(!zoom){
-                drawPlayEnvelope(g,shownRegion,p.engine.bank.zones[shownRegion]);
-                drawPlayFilter(g);
-            }
-        }else{
+        const int shownRegion=jlimit(0,int(p.engine.bank.zones.size())-1,p.zone.load());
+        if(tab==0 && !zoom){
+            drawPlayEnvelope(g,shownRegion,p.engine.bank.zones[shownRegion]);
+            drawPlayFilter(g);
+        }else if(tab==1 && !zoom){
             if(val(GranularOn)>.5f){
                 fill(g,{411,794,1019,203},back);
                 text(g,{424,797,986,38},s.mode==1?
@@ -272,6 +260,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             if(p.french||s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
         }
         waveform(g,shownRegion);
+        drawSampleTransport(g,shownRegion);
     }else if(tab==2){
         drawModulation(g);
     }else if(tab==3){
@@ -381,41 +370,19 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(at(44,1083,66,108)){drag=-2;mouseDrag(e);return;}
     if(at(120,1083,66,108)){drag=-3;mouseDrag(e);return;}
     if(pianoBounds().contains(x,y)){drag=-4;mouseDrag(e);return;}
-    if(tab<=1&&at(1376,258,44,45)){zoom=!zoom;return;}
+    if(tab<=1&&at(1376,258,44,45)){zoom=!zoom;repaint();return;}
+    if(tab<=1 && sampleTransportMouse(x,y))return;
     if(tab<=1&&waveBox().withTrimmedTop(32).contains(x,y)){
         drag=std::abs(x-waveX(val(Start)*.01))<std::abs(x-waveX(val(End)*.01))?Start:End;
         p.params[drag]->beginChangeGesture();origin=-1;mouseDrag(e);return;
     }
     if(zoom&&x<1450)return;
-    if(tab==1&&(at(715,663,184,40)||at(910,663,157,40))){
-        auto toggle=[&](int i,float v){
-            p.params[i]->beginChangeGesture();set(i,v);p.params[i]->endChangeGesture();
-        };
-        if(x<900)toggle(GranularOn,val(GranularOn)>.5f?0.f:1.f);
-        else if(s.mode!=1){
-            if(val(GranularOn)<.5f){toggle(GranularOn,1);toggle(GrainFreeze,1);}
-            else toggle(GrainFreeze,val(GrainFreeze)>.5f?0.f:1.f);
-        }
-        return;
-    }
     for(auto d:knobs)if(isMacro(d.id)?macroCell(d).contains(x,y):(std::abs(x-d.x)<48&&std::abs(y-d.y)<55)){
         drag=d.id;origin=float(y);auto a=p.params[drag];a->beginChangeGesture();
         if(e.getNumberOfClicks()>1)set(drag,specs[drag].def);
         startValue=a->getValue();return;
     }
     if(tab<=1){
-        if(at(421,662,175,43)){
-            if(preview>=0)stopPreview();
-            else{
-                const auto& zones=p.engine.bank.zones;
-                const auto& region=zones[size_t(jlimit(0,int(zones.size())-1,p.zone.load()))];
-                previewReset=p.inputMonitor.previewSnapshot().revision;
-                preview=jlimit(0,127,jlimit(jmin(region.lo,region.hi),jmax(region.lo,region.hi),60));
-                p.keys.noteOn(previewChannel,preview,.8f);
-            }
-        }
-        if(at(603,661,45,44))s.loop=!s.loop;
-        if(at(655,661,44,44))s.reverse=!s.reverse;
         if(tab==0 && playFilterMenu().contains(x,y))
             menu(filters,[this](int i){s.filter=i;},playFilterMenu(),s.filter);
         if(tab==1 && at(1298,750,128,40))menu(modes,[this](int i){s.mode=i;});

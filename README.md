@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.10, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.11, JUCE et C++17.
+
+## Préécoute des régions SFZ — version 0.7.11
+
+Dans **Lecture** ou **Échantillon**, le bouton **Préécoute** envoie une note choisie à partir de la région affichée. Il privilégie la note racine du SFZ, respecte la plage de clavier de la couche A et évite les touches d’articulation des quatre couches. Il choisit une vélocité qui, après la courbe de jeu, atteint la plage de la région. La note et la vélocité d’entrée figurent sous le numéro de région. Si la plage est inaccessible, le bouton indique pourquoi la préécoute est indisponible.
+
+Pour entendre la différence, charger **Examples/GlassKeys.sfz** en mode MIDI Direct avec la courbe Naturelle. Dès l’ouverture, lancer la préécoute pour écouter la couche douce. Arrêter, jouer puis relâcher un do central à forte vélocité, puis relancer la préécoute pour écouter la couche brillante. Les articulations, les alternances de prises, les accords, l’arpégiateur et les autres traitements MIDI continuent de s’appliquer.
+
+Agrandir la forme d’onde conserve les boutons **Préécoute / Arrêter**, boucle et lecture inversée sous le graphe. Dans **Échantillon**, Granulaire et Gel restent également accessibles. Arrêter la préécoute relâche sa note. Une note tenue au clavier conserve sa propre durée, et une région SFZ de relâchement suit le comportement prévu par la banque.
 
 ## Voyants MIDI et AUDIO — version 0.7.10
 

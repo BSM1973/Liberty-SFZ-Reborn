@@ -34,6 +34,7 @@ void releaseKey(int& noteToRelease,int channel){
 void stopPreview(){releaseKey(preview,previewChannel);}
 void syncPreview(){
     if(preview<0)return;
+    if(auditionBankRevision!=p.waveformRevision){stopPreview();return;}
     const auto afterBlock=p.inputMonitor.previewSnapshot();
     if(afterBlock.revision==previewReset)return;
     previewReset=afterBlock.revision;
