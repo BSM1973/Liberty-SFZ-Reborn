@@ -187,7 +187,7 @@ static bool lfoTiming(int rate) {
     Engine e;
     e.prepare(rate);
     e.cfg.p[Rate]=7; e.cfg.p[Depth]=64; e.cfg.p[Phase]=73; e.cfg.p[Lag]=45;
-    constexpr double lag=.045;
+    static constexpr double lag=.045;
     const auto oracle=[](double t) {
         constexpr double omega=tau*7;
         const double phase=omega*t+tau*73/360;
