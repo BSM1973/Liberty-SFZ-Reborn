@@ -18,6 +18,7 @@ struct EditorTest {
     static bool libraryBrowser(const File& previews);
     static bool keyboardPanel(const File& previews);
     static bool regionSource(const File& examples,const File& previews);
+    static bool loopOverview(const File& examples,const File& previews);
     static bool regionBrowser(const File& examples,const File& previews);
     static bool audition(const File& examples,const File& previews);
     static bool audioStatus(const File& previews);
@@ -257,12 +258,15 @@ static bool stereoSpectrum() {
 #include "AuditionUI.h"
 #include "RegionBrowserUI.h"
 #include "RegionSourceUI.h"
+#include "LoopOverviewUI.h"
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
     if(argc==4 && String(argv[1])=="--region-source")
         return EditorTest::regionSource(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
+    if(argc==4 && String(argv[1])=="--loop-overview")
+        return EditorTest::loopOverview(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--region-browser")
         return EditorTest::regionBrowser(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--audition")

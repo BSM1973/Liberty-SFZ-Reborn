@@ -71,6 +71,7 @@ public:
             reverse=engine.cfg.reverse;
         }
         const int direction=reverse?-1:1;
+        const bool loop=PlaybackLoop::source(trim,engine.cfg.loop).active();
         for(int i=0;i<frames;++i){
             const double frame=readFrame();
             if(sample.file>=0 && i%32==0)src.prefetch(0,frame,direction);
@@ -93,7 +94,7 @@ public:
             last=value;
             phase+=sample.rate;
             if(phase>=duration){
-                if(!engine.cfg.loop){reset();break;}
+                if(!loop){reset();break;}
                 phase=std::fmod(phase,duration);
             }
         }

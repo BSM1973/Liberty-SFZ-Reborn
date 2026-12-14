@@ -3,15 +3,23 @@
 
 namespace reborn {
 struct StereoFrame {double l=0,r=0;};
+// The first frame of a voice's current loop can lie on a distant disk page.
+// Retain the decoded pair so crossing the seam does not reread that page.
+struct LoopFirstSample {
+    int frame=-1;
+    StereoFrame value;
+};
 struct SourceView {
     const Sample& sample;
     StreamCache* cache;
     int lane,lo,hi;
     bool offline;
-    bool read(double pos,int head,StereoFrame& value,bool probe=false)const{
-        int t=int(pos),u=std::min(hi-1,t+1);
+    FrameRange loop{};
+    LoopFirstSample* first=nullptr;
+
+    bool readLinear(int t,double f,int head,StereoFrame& value,bool probe)const{
+        const int u=std::min(hi-1,t+1);
         auto& s=sample;
-        const double f=pos-t;
         if(s.file>=0&&t>=StreamCache::page&&t<s.frames-StreamCache::page)
             return cache->get(lane+head*64,s.file,t,u==t?0.:f,offline,value.l,value.r,probe);
         const bool tail=s.file>=0&&t>=s.frames-StreamCache::page;
@@ -20,6 +28,27 @@ struct SourceView {
         const auto& right=tail?s.tailR:s.r;
         value.l=left[t-base]+(left[u-base]-left[t-base])*f;
         value.r=right.empty()?value.l:right[t-base]+(right[u-base]-right[t-base])*f;
+        return true;
+    }
+    bool read(double pos,int head,StereoFrame& value,bool probe=false)const{
+        const int frame=int(pos);
+        const double fraction=pos-frame;
+        if(first && frame+1==loop.limit && fraction>0.){
+            if(first->frame!=loop.first){
+                if(!readLinear(loop.first,0.,head,first->value,probe))return false;
+                first->frame=loop.first;
+            }
+            if(frame==loop.first){value=first->value;return true;}
+            if(!readLinear(frame,0.,head,value,probe))return false;
+            value.l+=(first->value.l-value.l)*fraction;
+            value.r+=(first->value.r-value.r)*fraction;
+            return true;
+        }
+        if(!readLinear(frame,fraction,head,value,probe))return false;
+        if(first && frame==loop.first && fraction==0.){
+            first->frame=frame;
+            first->value=value;
+        }
         return true;
     }
     void prefetch(int head,double pos,int direction)const{

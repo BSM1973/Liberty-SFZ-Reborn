@@ -4,6 +4,7 @@
 #include "Modulation.h"
 #include "PlayEnvelope.h"
 #include "PlayFilter.h"
+#include "PlaybackLoop.h"
 #include <array>
 namespace reborn {
 struct Route {int src=0,dst=0,amount=36;bool active=true;};
@@ -24,6 +25,7 @@ struct Settings {
 };
 struct Voice {
  GrainPair grains;
+ LoopFirstSample loopFirst;
  bool granular=false,frozen=false,insideLoop=false;
  double travel=0;
  std::uint64_t event=0;
@@ -31,6 +33,7 @@ struct Voice {
  double pos=0,age=0,velocity=0,env=0,drop=0,slide=0,step=0,amp=0,pan=0;
  PlayEnvelope envelope;
  int a=0,b=0;
+ FrameRange playbackBounds{};
  bool released=false,pedal=false,looping=false;
 };
 struct alignas(4) KeyVelocity {
@@ -343,7 +346,9 @@ private:
             // Region times are expressed in seconds. Panel controls scale
             // authored values relative to their initial settings.
             v.envelope=PlayEnvelope::from(p,bank.zones[v.envelopeRegion],z);
-            v.looping=z.trigger==Trigger::attack && cfg.mode!=1 && (cfg.loop||cfg.mode==2||(z.loop&&(!z.sustain||!v.released)));
+            const auto loop=PlaybackLoop::midi(z,{v.a,v.b},cfg.mode,cfg.loop,v.released);
+            v.looping=loop.active();
+            v.playbackBounds=loop.range;
         }
         const double velocity=globalVoice?globalVoice->velocity:0.;
         const double cut=base[0]+velocity*velocityGain[0];
@@ -354,11 +359,7 @@ private:
             for(int index=0;index<used;index++){
                 int i=active[index];auto& v=voice[i];if(v.key<0)continue;
                 auto& z=bank.zones[v.region];auto& s=bank.samples[z.sample];
-                int a=v.a,b=v.b;
-                if(z.loop&&v.looping){
-                    a=std::clamp(z.ls,a,b-1);
-                    if(z.le>=a)b=std::min(b-1,z.le)+1;
-                }
+                const int a=v.playbackBounds.first,b=v.playbackBounds.limit;
                 if((v.step>0?v.pos>=b:v.pos<a)){
                     if(!v.looping){v.key=-1;continue;}
                     v.insideLoop=true;
@@ -374,7 +375,11 @@ private:
                 double fade=1;
                 if(!v.looping&&p[Fade]>0&&v.travel!=0)
                     fade=std::min(1.,(v.step>0?b-v.pos:v.pos-a)/std::abs(v.travel)*1000/(sr*p[Fade]));
-                SourceView source{s,bank.stream.get(),i,v.a,v.b,offline};
+                // In reverse the first pass enters from the tail. Interpolate
+                // across that real boundary until the cursor has wrapped once.
+                const bool wrapNeighbor=v.looping && (v.step>0 || v.insideLoop);
+                SourceView source{s,bank.stream.get(),i,v.a,v.b,offline,
+                                  v.playbackBounds,wrapNeighbor?&v.loopFirst:nullptr};
                 StereoFrame output;
                 if(v.granular){
                     int low=v.a,high=v.b;

@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.13, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.14, JUCE et C++17.
+
+## Voir et écouter les boucles SFZ — version 0.7.14
+
+Dans **Lecture** et **Échantillon**, la forme d’onde indique la portion qui se répétera à la prochaine préécoute, également en vue agrandie. En mode **MIDI**, une boucle de maintien définie dans le SFZ se répète pendant la tenue de la note et laisse jouer la suite de l’échantillon au relâchement. Une boucle continue se répète aussi pendant le relâchement de l’enveloppe. En mode **Source**, activer le bouton de boucle répète toute la découpe.
+
+Quand la découpe ne recouvre qu’une partie de la boucle SFZ, seule la partie commune se répète. Pendant la répétition, l’interpolation relie la fin de la boucle à son début, y compris si l’échantillon et la session utilisent des fréquences différentes.
+
+Pour entendre la différence, charger [Boucles.sfz](Examples/Boucles.sfz) avec les fichiers Soft.wav et Bright.wav du dossier Examples. Jouer un do doucement puis fort. Sur la première prise, la boucle de maintien s’étend de 0,25 à 0,75 s. Sur la seconde, la boucle continue s’étend de 0,50 à 1,00 s. Sélectionner la première région, rester en mode MIDI classique et régler **Fin** à 10 %. La prochaine note joue cet extrait une fois. Activer ensuite le bouton de boucle pour répéter l’extrait entier.
 
 ## Écouter une prise précise — version 0.7.13
 

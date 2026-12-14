@@ -163,6 +163,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     return b.getX()+29+roundToInt(jlimit(0.,1.,fraction)*(b.getWidth()-62));
  }
  float wavePercent(float x)const{return jlimit(0.f,100.f,100*(x-waveX(0))/(waveX(1)-waveX(0)));}
+ #include "LoopOverlay.h"
  const WaveformPreview::Data& waveData(const Region& region) {
     const auto& sample=p.engine.bank.samples[region.sample];
     return wavePreview.select(p.waveformRevision,region.sample,sample,region.sourceRange(sample.size()));
@@ -227,6 +228,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             g.fillEllipse(gx-radius,gy-radius,2*radius,2*radius);
         }
     }
+    drawLoopOverlay(g,region,region.sourceRange(source.size()));
     text(g,b.withHeight(38).reduced(18,0),tr("RÉGION  ","REGION  ")+String(z+1).paddedLeft('0',2),16,white,false,true);
     const String label=source.r.empty()?tr("ONDE MONO","MONO WAVEFORM"):tr("ONDE STÉRÉO","STEREO WAVEFORM");
     text(g,{b.getRight()-196,b.getY(),184,38},label,16,cyan);
