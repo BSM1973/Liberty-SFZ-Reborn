@@ -201,6 +201,26 @@ public:
  SpinLock control;
  Settings published;
  ThreadPool worker{1};
+ // The message queue retains this object even if the host destroys the plugin.
+ // Producers never take the lifetime lock while holding ui or the callback lock.
+ struct CatalogueChange final : CallbackMessage {
+    explicit CatalogueChange(Plugin& p):owner(&p){}
+    void request(){
+        if(!pending.exchange(true) && !post())pending=false;
+    }
+    void cancel(){pending=false;}
+    void detach(){ScopedLock lock(lifetime);owner=nullptr;}
+    void messageCallback() override{
+        ScopedLock lock(lifetime);
+        if(owner && pending.exchange(false))
+            owner->updateHostDisplay(AudioProcessorListener::ChangeDetails{}.withNonParameterStateChanged(true));
+    }
+ private:
+    CriticalSection lifetime;
+    Plugin* owner;
+    std::atomic<bool> pending{false};
+ };
+ ReferenceCountedObjectPtr<CatalogueChange> catalogueChangedMessage{new CatalogueChange(*this)};
  Plugin():AudioProcessor(BusesProperties().withOutput("Output",AudioChannelSet::stereo(),true)){
     auto addDial=[this](int i){
         auto s=specs[i];float step=1.f;
@@ -229,7 +249,23 @@ public:
     for(int i=GranularOn;i<Count;i++)addDial(i);
     engine.bank=demo(0);
  }
- ~Plugin() override {++generation;worker.removeAllJobs(true,-1);}
+ ~Plugin() override {
+    catalogueChangedMessage->detach();
+    ++generation;worker.removeAllJobs(true,-1);
+ }
+ void setLanguage(bool useFrench){
+    ScopedLock lock(ui);
+    if(french==useFrench)return;
+    french=useFrench;
+    catalogueChangedMessage->request();
+ }
+ void toggleFavourite(int id){
+    ScopedLock lock(ui);
+    if(!isPositiveAndBelow(id,library.size()))return;
+    const auto& path=library[id];
+    if(favs.contains(path))favs.removeString(path);else favs.add(path);
+    catalogueChangedMessage->request();
+ }
  void selectMacroBank(int index){
     ScopedLock lock(ui);
     if(!isPositiveAndBelow(index,2)||index==macroBanks.active||macroSaveTarget!=nullptr)return;
@@ -266,7 +302,10 @@ public:
         if(first.isEmpty())first=path;
         library.addIfNotAlreadyThere(path);
     }
-    if(library.size()!=previousSize)++libraryRevision;
+    if(library.size()!=previousSize){
+        ++libraryRevision;
+        catalogueChangedMessage->request();
+    }
     return first;
  }
  void publish(){SpinLock::ScopedLockType guard(control);published=settings;publishedMix=mix;publishedPattern=pattern;}
@@ -361,7 +400,7 @@ public:
     if(wanted==previous){
         if(!recall){status="READY";return;}
         std::array<Bank,4> unchanged;
-        if(commitLoad(wanted,unchanged,recall))return;
+        if(finishLoad(wanted,unchanged,recall))return;
     }
     worker.addJob([this,wanted,previous,ticket,recall](){
         std::array<Bank,4> next;
@@ -374,7 +413,7 @@ public:
             for(;;){
                 {
                     ScopedLock lock(ui);
-                    if(ticket!=generation||commitLoad(wanted,next,recall))return;
+                    if(ticket!=generation||finishLoad(wanted,next,recall))return;
                 }
                 Thread::sleep(1);
             }
@@ -395,6 +434,21 @@ public:
             }
         }
     });
+ }
+ bool finishLoad(const Paths& wanted,std::array<Bank,4>& banks,const std::shared_ptr<Recall>& recall){
+    const bool pathsChanged=paths!=wanted;
+    const bool hostRecall=recall && recall->catalogue.has_value();
+    // Same-layer presets may change just a route, macro or host parameter.
+    // Compare the actual saved patch outside the audio lock, including any
+    // parameter snapping, so replaying the same preset can stay clean.
+    const bool comparePatch=recall && !hostRecall && !pathsChanged;
+    MemoryBlock before,after;
+    if(comparePatch)writeState(before,true);
+    if(!commitLoad(wanted,banks,recall))return false;
+    if(comparePatch)writeState(after,true);
+    if(hostRecall)catalogueChangedMessage->cancel();
+    else if(pathsChanged || before!=after)catalogueChangedMessage->request();
+    return true;
  }
  void apply(const Recall& state){
     const ScopedValueSetter<const float*> saving(macroSaveTarget,state.values+Character);

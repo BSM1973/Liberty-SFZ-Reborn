@@ -16,6 +16,8 @@ struct EditorTest {
     static bool modulation(const File& previews);
     static bool play(const File& previews);
     static bool libraryBrowser(const File& previews);
+    static bool librarySearch(const File& previews);
+    static bool libraryHostChanges(const File& examples);
     static bool keyboardPanel(const File& previews);
     static bool regionSource(const File& examples,const File& previews);
     static bool loopOverview(const File& examples,const File& previews);
@@ -249,6 +251,8 @@ static bool stereoSpectrum() {
 #include "PlayUI.h"
 #include "LibraryRecall.h"
 #include "LibraryUI.h"
+#include "LibrarySearchUI.h"
+#include "LibraryHostChanges.h"
 #include "KeyboardMidi.h"
 #include "KeyboardUI.h"
 #include "MacroRecall.h"
@@ -259,10 +263,17 @@ static bool stereoSpectrum() {
 #include "RegionBrowserUI.h"
 #include "RegionSourceUI.h"
 #include "LoopOverviewUI.h"
+#if JUCE_MAC
+int testLibraryAU(const juce::File& bundle);
+#endif
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
+#if JUCE_MAC
+    if(argc==3 && String(argv[1])=="--library-au")
+        return testLibraryAU(File(String::fromUTF8(argv[2])));
+#endif
     if(argc==4 && String(argv[1])=="--region-source")
         return EditorTest::regionSource(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--loop-overview")
@@ -288,6 +299,10 @@ int main(int argc,char** argv){
         return libraryRecall() ? 0 : 1;
     if(argc==3 && String(argv[1])=="--library")
         return EditorTest::libraryBrowser(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--library-search")
+        return EditorTest::librarySearch(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--library-host-changes")
+        return EditorTest::libraryHostChanges(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--sample-lab")
         return EditorTest::sampleLab(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--performance")

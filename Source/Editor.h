@@ -15,7 +15,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  std::vector<int> rows;
  int lastCategory=-1,lastActiveId=-2,lastLibraryLayer=-1;
  std::uint64_t lastLibraryRevision=0;
- StringArray libraryFolders;
+ StringArray libraryFolders,librarySearchIndex;
  String lastQuery;
  StringArray lastStars;
  bool lastFavourites=false;
@@ -244,7 +244,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
                                            : tr("MOTEUR  /  SFZ","SAMPLE ENGINE   /   SFZ");
             text(g,{440,252,782,32},source,18,cyan,false,true);
             text(g,{422,284,798,52},p.label(p.selected),48,white,true,true);
-            text(g,{424,337,798,26},cats[jmin(5,p.selected)],18,white,false,true);
+            text(g,{424,337,798,26},categoryName(jmin(names.size(),p.selected)+1),18,white,false,true);
         }
         const int shownRegion=displayedRegion();
         if(shownRegion<0)return;
@@ -358,7 +358,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     if(statusMouseDown(x,y))return;
     layout();filterList();
-    if(at(1556,150,266,55)){wasFrench=p.french=x<1690;words();return;}
+    if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
     if(at(1373,145,173,64)){tab=6;zoom=false;return;}
     if(tab==6&&at(400,241,1041,770)){midiMouse(x,y,e);return;}
     if(at(1170,145,200,64)){tab=5;zoom=false;return;}

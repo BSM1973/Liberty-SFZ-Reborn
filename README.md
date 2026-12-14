@@ -1,6 +1,12 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.14, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.15, JUCE et C++17.
+
+## Retrouver un instrument et conserver sa bibliothèque — version 0.7.15
+
+Dans **Bibliothèque**, saisir `atlas granulaire` pour retrouver Glass Atlas. La recherche combine tous les mots saisis, dans l’ordre de son choix. Elle reconnaît les noms d’instruments, les catégories françaises et anglaises, ainsi que les noms et dossiers des fichiers SFZ importés. Par exemple, `piano feutre` retrouve Aurora Felt. Coller le chemin complet d’un SFZ permet de choisir la bonne référence si deux noms ne diffèrent que par un accent. Les filtres de catégorie et de favoris continuent de s’appliquer aux résultats.
+
+La station audio est avertie lorsqu’on ajoute ou retire une étoile, change de langue, ajoute une référence SFZ ou affecte une banque à une couche. L’ouverture d’un preset `.reborn` lui est également signalée si le son change. Pour rappeler ces réglages à la prochaine ouverture, enregistrer le projet. La bibliothèque et les favoris appartiennent à chaque projet.
 
 ## Voir et écouter les boucles SFZ — version 0.7.14
 

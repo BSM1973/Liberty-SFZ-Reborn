@@ -117,3 +117,9 @@ jobs:
           name: Liberty-SFZ-Reborn-Boucles
           path: build/previews/loops/*.png
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-Recherche
+          path: build/previews/library-search/*.png
+          if-no-files-found: error

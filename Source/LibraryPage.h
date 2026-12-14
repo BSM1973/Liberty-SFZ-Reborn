@@ -3,12 +3,42 @@ int libraryLayer() const { return tab==5 ? target : 0; }
 int activeLibraryId() const { return p.library.indexOf(p.paths[libraryLayer()]); }
 static Box libraryCategory() { return {44,387,315,44}; }
 
-String categoryName(int index) const {
-    if(index==0)return tr("Toutes les catégories","All categories");
-    if(!p.french)return cats[index-1];
+static String categoryName(int index,bool french) {
+    if(index==0)return french?String::fromUTF8("Toutes les catégories"):String("All categories");
+    if(!french)return cats[index-1];
     static constexpr const char* labels[]={"Piano feutré","Texture granulaire","Nappe atmosphérique",
                                            "Texture hybride","Basse analogique","SFZ"};
     return String::fromUTF8(labels[index-1]);
+}
+
+String categoryName(int index) const { return categoryName(index,p.french); }
+
+static String foldLibraryText(const String& text) {
+    MemoryOutputStream result(text.getNumBytesAsUTF8()+1);
+    for(auto cursor=text.getCharPointer();!cursor.isEmpty();){
+        auto ch=cursor.getAndAdvance();
+        if(ch>=0x0300 && ch<=0x036f)continue; // Combining marks in decomposed filenames.
+        // Fold accented Latin-1 capitals explicitly, including in the C locale.
+        if(ch>=0x00c0 && ch<=0x00de && ch!=0x00d7)ch+=0x20;
+        switch(ch){
+            case U'à': case U'á': case U'â': case U'ã': case U'ä': case U'å': ch='a';break;
+            case U'ç': ch='c';break;
+            case U'è': case U'é': case U'ê': case U'ë': ch='e';break;
+            case U'ì': case U'í': case U'î': case U'ï': ch='i';break;
+            case U'ñ': ch='n';break;
+            case U'ò': case U'ó': case U'ô': case U'õ': case U'ö': ch='o';break;
+            case U'ù': case U'ú': case U'û': case U'ü': ch='u';break;
+            case U'ý': case U'ÿ': case U'Ÿ': ch='y';break;
+            case U'æ': result.write("ae",2);continue;
+            case U'œ': case U'Œ': result.write("oe",2);continue;
+            case '\\': ch='/';break;
+            default:
+                ch=CharacterFunctions::isWhitespace(ch) || ch==0xa0 || ch==0x202f
+                    ? ' ' : CharacterFunctions::toLowerCase(ch);
+        }
+        result.appendUTF8Char(ch);
+    }
+    return result.toUTF8();
 }
 
 void updateLibraryFolders() {
@@ -46,20 +76,41 @@ String librarySubtitle(int id) const {
     return id<names.size() ? categoryName(id+1) : libraryFolders[id];
 }
 
+void rebuildLibraryIndex() {
+    updateLibraryFolders();
+    librarySearchIndex.clear();
+    librarySearchIndex.ensureStorageAllocated(p.library.size());
+    for(int id=0;id<p.library.size();++id){
+        // The reference is the displayed factory name or the entire imported path.
+        const int cat=jmin(id,names.size())+1;
+        librarySearchIndex.add(foldLibraryText(p.library[id]+" "+categoryName(cat,true)+" "+categoryName(cat,false)));
+    }
+}
+
 void filterList() {
     const auto query=search.getText().trim();
     const bool catalogueChanged=lastCategory<0 || lastLibraryRevision!=p.libraryRevision;
-    if(catalogueChanged)updateLibraryFolders();
+    if(catalogueChanged)rebuildLibraryIndex();
     if(catalogueChanged || lastQuery!=query || lastCategory!=category ||
        lastFavourites!=favourites || (favourites && lastStars!=p.favs)){
         if(lastQuery!=query || lastCategory!=category || lastFavourites!=favourites)scroll=0;
         lastLibraryRevision=p.libraryRevision;lastQuery=query;lastCategory=category;
         lastFavourites=favourites;lastStars=p.favs;
+        const auto folded=foldLibraryText(query);
+        // Keep a pasted full SFZ path together, even when its folders contain spaces.
+        const bool fullPath=Plugin::isSfzReference(query);
+        const int exactPath=fullPath?p.library.indexOf(query):-1;
+        auto terms=fullPath?StringArray{folded}:StringArray::fromTokens(folded,false);
+        terms.removeEmptyStrings();
         rows.clear();
         for(int i=0;i<p.library.size();++i){
+            // Pasting an existing reference selects that spelling even when two paths fold alike.
+            if(exactPath>=0 && i!=exactPath)continue;
             if(favourites && !p.favs.contains(p.library[i]))continue;
             if(category && category!=jmin(i,names.size())+1)continue;
-            if(query.isEmpty() || p.library[i].containsIgnoreCase(query))rows.push_back(i);
+            const auto& fields=librarySearchIndex[i];
+            if(std::all_of(terms.begin(),terms.end(),[&fields](const String& term){return fields.contains(term);}))
+                rows.push_back(i);
         }
     }
     const int active=activeLibraryId();
@@ -81,9 +132,7 @@ String libraryCounter() const {
 }
 
 void star(int id) {
-    if(id<0 || id>=p.library.size())return;
-    const auto path=p.library[id];
-    if(p.favs.contains(path))p.favs.removeString(path);else p.favs.add(path);
+    p.toggleFavourite(id);
     filterList();repaint();
 }
 
