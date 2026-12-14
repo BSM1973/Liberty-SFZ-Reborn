@@ -6,6 +6,74 @@ Box reverseButton()const{return {656,transportY(),42,40};}
 Box granularButton()const{return {715,transportY(),184,40};}
 Box freezeButton()const{return {910,transportY(),157,40};}
 
+// The top row of the graph stays above the draggable sample bounds.
+Box previousRegionButton()const{return {waveBox().getX()+126,waveBox().getY()+4,36,28};}
+Box nextRegionButton()const{return previousRegionButton().translated(42,0);}
+Box followMidiButton()const{return {nextRegionButton().getRight()+8,previousRegionButton().getY(),131,28};}
+
+Box regionMappingBounds()const{
+    const int width=187;
+    // Leave the mono/stereo waveform label intact at the right edge.
+    return {waveBox().getRight()-203-width,followMidiButton().getY(),width,28};
+}
+Box regionFinderAnchor()const{
+    const int left=followMidiButton().getRight()+13;
+    return {left,followMidiButton().getY(),regionMappingBounds().getX()-8-left,28};
+}
+
+String regionSourceLabel(int index)const{
+    const auto& bank=p.engine.bank;
+    if(index<0 || index>=int(bank.zones.size()))return {};
+    const auto& region=bank.zones[size_t(index)];
+    const auto& name=bank.samples[size_t(region.sample)].sourceName;
+    if(!name.empty())return String::fromUTF8(name.c_str());
+    return tr("Racine ","Root ")+MidiMessage::getMidiNoteName(region.root,true,true,4);
+}
+
+void drawRegionNavigation(Graphics& g,int shown){
+    const auto& zones=p.engine.bank.zones;
+    const auto& region=zones[size_t(shown)];
+    const auto prev=previousRegionButton(),next=nextRegionButton(),follow=followMidiButton();
+    const Colour surface(0xff172335),outline(0xff34465d),disabled(0xff68768a);
+    auto arrow=[&](Box b,int dir,bool enabled){
+        g.setColour(surface);g.fillRoundedRectangle(b.toFloat(),5.f);
+        g.setColour(outline);g.drawRoundedRectangle(b.toFloat().reduced(.6f),5.f,1.2f);
+        const auto centre=b.getCentre().toFloat();
+        Path glyph;
+        glyph.startNewSubPath(centre.x-3*dir,centre.y-5);
+        glyph.lineTo(centre.x+2*dir,centre.y);
+        glyph.lineTo(centre.x-3*dir,centre.y+5);
+        g.setColour(enabled?white:disabled);
+        g.strokePath(glyph,PathStrokeType(2.f,PathStrokeType::curved,PathStrokeType::rounded));
+    };
+    arrow(prev,-1,shown>0);
+    arrow(next,1,shown+1<int(zones.size()));
+    const bool following=regionFollow();
+    g.setColour(following?Colour(0xff1d3645):surface);g.fillRoundedRectangle(follow.toFloat(),5.f);
+    g.setColour(following?Colour(0xff3d7184):outline);g.drawRoundedRectangle(follow.toFloat().reduced(.6f),5.f,1.2f);
+    const Rectangle<float> dot(float(follow.getX()+11),float(follow.getCentreY()-3),6.f,6.f);
+    g.setColour(following?cyan:white);
+    if(following)g.fillEllipse(dot);else g.drawEllipse(dot,1.2f);
+    text(g,follow.withTrimmedLeft(19),tr("Suivre MIDI","Follow MIDI"),16,following?cyan:white,true);
+
+    const auto finder=regionFinderAnchor();
+    g.setColour(surface);g.fillRoundedRectangle(finder.toFloat(),5.f);
+    g.setColour(outline);g.drawRoundedRectangle(finder.toFloat().reduced(.6f),5.f,1.2f);
+    g.setFont(Font(FontOptions(17.f,Font::bold)));g.setColour(white);
+    g.drawText(regionSourceLabel(shown),finder.reduced(9,0).withTrimmedRight(15),Justification::centredLeft,true);
+    const auto chevron=Point<float>(float(finder.getRight()-14),float(finder.getCentreY()));
+    Path down;down.startNewSubPath(chevron.x-4,chevron.y-2);down.lineTo(chevron.x,chevron.y+2);
+    down.lineTo(chevron.x+4,chevron.y-2);g.strokePath(down,PathStrokeType(1.7f));
+
+    const auto mapping=regionMappingBounds();
+    g.setColour(Colour(0xed101b2c));g.fillRect(mapping);
+    const auto keys=MidiMessage::getMidiNoteName(region.lo,true,true,4)+String::charToString(0x2013)
+                   +MidiMessage::getMidiNoteName(region.hi,true,true,4);
+    const auto dynamics=tr("Vél. ","Vel. ")+String(region.lv)+String::charToString(0x2013)+String(region.hv);
+    g.setFont(Font(FontOptions(16.f)));g.setColour(Colour(0xffa4b7ce));
+    g.drawFittedText(keys+"  ·  "+dynamics,mapping,Justification::centredRight,1,.85f);
+}
+
 void transportIcon(Graphics& g,Box b,bool loop,bool active){
     if(!active){
         // Use the reference icon in both views, including its original border.
@@ -30,7 +98,8 @@ void transportIcon(Graphics& g,Box b,bool loop,bool active){
     g.setColour(cyan);g.strokePath(path,PathStrokeType(1.8f,PathStrokeType::curved,PathStrokeType::rounded));
 }
 
-void drawSampleTransport(Graphics& g,int shownRegion){
+void drawSampleTransport(Graphics& g,int shownRegion,int soundingRegion=-1){
+    drawRegionNavigation(g,shownRegion);
     const auto choice=auditionChoice(shownRegion);
     const bool playing=preview>=0,available=playing||choice.playable();
     const auto b=previewButton();
@@ -68,12 +137,26 @@ void drawSampleTransport(Graphics& g,int shownRegion){
     const auto count=String(shownRegion+1)+" / "+String(int(p.engine.bank.zones.size()));
     const auto source=p.selected<5?tr("DÉMO","DEMO"):String("SFZ");
     g.setColour(white);g.setFont(Font(FontOptions(16.f,Font::bold)));
-    g.drawText(tr("RÉGION ","REGION ")+count+"   ·   "+source,info.withHeight(24),Justification::centredRight);
+    const bool differentVoice=playing && !regionFollow() && soundingRegion>=0 && soundingRegion!=shownRegion;
+    const auto detail=differentVoice?tr("EN LECTURE ","PLAYING ")+String(soundingRegion+1):source;
+    g.drawFittedText(tr("RÉGION ","REGION ")+count+"   ·   "+detail,info.withHeight(24),Justification::centredRight,1,.85f);
     g.setColour(available?cyan:Colour(0xffbac9da));
     g.drawFittedText(auditionHint(choice),info.withTrimmedTop(24),Justification::centredRight,1,.85f);
 }
 
 bool sampleTransportMouse(int x,int y){
+    if(previousRegionButton().contains(x,y)){
+        stepRegion(-1);return true;
+    }
+    if(nextRegionButton().contains(x,y)){
+        stepRegion(1);return true;
+    }
+    if(followMidiButton().contains(x,y)){
+        setRegionFollow(!regionFollow());return true;
+    }
+    if(regionFinderAnchor().contains(x,y)){
+        openRegionFinder();return true;
+    }
     if(previewButton().contains(x,y)){
         if(preview>=0)stopPreview();else startAudition();
     }else if(loopButton().contains(x,y) || reverseButton().contains(x,y)){

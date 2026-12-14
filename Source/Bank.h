@@ -15,6 +15,7 @@ constexpr double tau=6.283185307179586;
 struct Sample {
     std::vector<float> l,r,tailL,tailR;
     string streamPath;
+    string sourceName;
     double rate=44100;
     int file=-1,frames=0;
     int size()const{return file<0?int(l.size()):frames;}
@@ -114,7 +115,13 @@ template<class Read> Bank parse(string src,Read read) {
         if(current["sample"].empty())throw std::runtime_error("SFZ region without sample");
         auto file=path+current.at("sample");
         std::replace(file.begin(),file.end(),'\\','/');
-        if(!cache.count(file)) { cache[file]=int(b.samples.size()); b.samples.push_back(read(file)); }
+        if(!cache.count(file)){
+            auto sample=read(file);
+            const auto slash=file.find_last_of('/');
+            sample.sourceName=slash==string::npos?file:file.substr(slash+1);
+            cache[file]=int(b.samples.size());
+            b.samples.push_back(std::move(sample));
+        }
         z.sample=cache.at(file);
         b.zones.push_back(z);
     };

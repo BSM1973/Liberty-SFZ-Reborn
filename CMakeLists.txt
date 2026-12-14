@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LibertySFZReborn VERSION 0.7.11 LANGUAGES C CXX)
+project(LibertySFZReborn VERSION 0.7.12 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 add_executable(EngineTest Tests/Engine.cpp)
@@ -86,4 +86,5 @@ add_test(NAME MacroUI COMMAND RecallTest --macros "${CMAKE_CURRENT_BINARY_DIR}/p
 add_test(NAME MasterUI COMMAND RecallTest --master "${CMAKE_CURRENT_BINARY_DIR}/previews/master")
 add_test(NAME AudioStatusUI COMMAND RecallTest --audio-status "${CMAKE_CURRENT_BINARY_DIR}/previews/audio-status")
 add_test(NAME AuditionUI COMMAND RecallTest --audition "${CMAKE_CURRENT_SOURCE_DIR}/Examples" "${CMAKE_CURRENT_BINARY_DIR}/previews/audition")
-set_tests_properties(Recall SampleLab PerformanceUI ModulationUI PlayUI LibraryRecall LibraryUI KeyboardMidi KeyboardUI MacroRecall MacroUI MasterUI AudioStatusUI AuditionUI PROPERTIES TIMEOUT 90)
+add_test(NAME RegionBrowserUI COMMAND RecallTest --region-browser "${CMAKE_CURRENT_SOURCE_DIR}/Examples" "${CMAKE_CURRENT_BINARY_DIR}/previews/regions")
+set_tests_properties(Recall SampleLab PerformanceUI ModulationUI PlayUI LibraryRecall LibraryUI KeyboardMidi KeyboardUI MacroRecall MacroUI MasterUI AudioStatusUI AuditionUI RegionBrowserUI PROPERTIES TIMEOUT 90)

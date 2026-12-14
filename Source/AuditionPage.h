@@ -8,7 +8,7 @@ AuditionChoice auditionChoice(int regionIndex) const{
     return chooseAudition(p.rack,p.mix,response,regionIndex);
 }
 
-AuditionChoice auditionChoice() const{return auditionChoice(p.zone.load());}
+AuditionChoice auditionChoice() const{return auditionChoice(displayedRegion());}
 
 String auditionHint(const AuditionChoice& current) const{
     const auto& choice=preview>=0?playingAudition:current;

@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.11, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.12, JUCE et C++17.
+
+## Parcourir les régions SFZ — version 0.7.12
+
+Dans **Lecture** et **Échantillon**, les flèches en haut de la forme d’onde parcourent les régions de la couche A. Pour un accès direct, cliquer sur le nom de l’échantillon, saisir une partie du nom ou le numéro de région, puis valider avec Entrée. Échap ferme la liste. Ces commandes restent accessibles en vue agrandie.
+
+Pour essayer sans clavier MIDI, charger **Examples/GlassKeys.sfz**, cliquer sur **Préécoute** pour écouter **Soft.wav**, puis sélectionner **Bright.wav** avec la flèche droite et relancer **Préécoute**. L’affichage indique le nom de l’échantillon, sa tessiture et sa plage de vélocité. La préécoute emprunte le trajet MIDI habituel de l’instrument. Si un round robin ou une autre condition de la banque déclenche une région différente, la ligne de transport indique le numéro de la région jouée pendant la préécoute manuelle.
+
+**Suivre MIDI** est actif à l’ouverture. Choisir une région manuellement fixe la forme d’onde et l’enveloppe sur cette région pendant que le clavier continue à jouer. Réactiver **Suivre MIDI** ramène l’affichage sur la dernière région déclenchée. Le curseur et les grains s’affichent lorsque le moteur suit une voix active de la région à l’écran. Remplacer la banque de la couche A réactive le suivi.
 
 ## Préécoute des régions SFZ — version 0.7.11
 

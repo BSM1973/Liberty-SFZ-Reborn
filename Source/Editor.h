@@ -35,7 +35,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  std::uint32_t previewReset=0;
  bool wasFrench=false;
  void timerCallback()override{
-    ScopedLock guard(p.ui);syncPreview();
+    ScopedLock guard(p.ui);syncPreview();syncRegionFinder();
     if(wasFrench!=p.french){words();wasFrench=p.french;}
     masterPeaks=p.outputMeter.read();
     if(tab==4 && fxSelected>=0) spectrum.update(p.outputTap, juce::Time::getMillisecondCounterHiRes());
@@ -153,8 +153,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     g.setColour(c);g.strokePath(path,PathStrokeType(2.4f));
  }
+ #include "RegionSelection.h"
  #include "AuditionPage.h"
  #include "SampleTransport.h"
+ #include "RegionFinder.h"
  Box waveBox()const{return zoom?Box(416,374,1008,541):Box(424,374,994,242);}
  int waveX(double fraction)const{
     const auto b=waveBox();
@@ -165,7 +167,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     const auto& sample=p.engine.bank.samples[region.sample];
     return wavePreview.select(p.waveformRevision,region.sample,sample,region.sourceRange(sample.size()));
  }
- void waveform(Graphics& g,int z){
+ void waveform(Graphics& g,int z,const Plugin::Playhead& frame){
     const auto& bank=p.engine.bank;
     const auto& region=bank.zones[z];
     const auto& source=bank.samples[region.sample];
@@ -204,19 +206,18 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         fill(g,{pos,b.getY()+36,1,b.getHeight()-42},i==Start?cyan:violet);
         fill(g,{pos-5,b.getBottom()-16,11,12},i==Start?cyan:violet);
     }
-    const int cursor=waveX(p.position.load());
-    fill(g,{cursor,b.getY()+34,1,b.getHeight()-38},cyan);
-    Path pointer;
-    pointer.startNewSubPath(float(cursor-5),float(b.getY()+34));
-    pointer.lineTo(float(cursor+5),float(b.getY()+34));
-    pointer.lineTo(float(cursor),float(b.getY()+42));pointer.closeSubPath();
-    g.setColour(cyan);g.fillPath(pointer);
-    if(val(GranularOn)>.5f){
-        int count=p.grainCount.load(std::memory_order_acquire);
-        for(int i=0;i<count;i++){
-            const auto& marker=p.grainMarkers[i];
-            float power=jlimit(0.f,1.f,marker.power.load());
-            float gx=float(waveX(marker.pos.load())),gy=y+marker.pan.load()*b.getHeight()*.26f;
+    if(frame.region==z){
+        const int cursor=waveX(frame.position);
+        fill(g,{cursor,b.getY()+34,1,b.getHeight()-38},cyan);
+        Path pointer;
+        pointer.startNewSubPath(float(cursor-5),float(b.getY()+34));
+        pointer.lineTo(float(cursor+5),float(b.getY()+34));
+        pointer.lineTo(float(cursor),float(b.getY()+42));pointer.closeSubPath();
+        g.setColour(cyan);g.fillPath(pointer);
+        for(int i=0;i<frame.grainCount;++i){
+            const auto& marker=frame.grains[size_t(i)];
+            float power=jlimit(0.f,1.f,marker.power);
+            float gx=float(waveX(marker.pos)),gy=y+marker.pan*b.getHeight()*.26f;
             float radius=4+power*7;
             Colour col=(i%2?violet:cyan);
             g.setColour(col.withAlpha(power*.22f));
@@ -243,7 +244,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             text(g,{422,284,798,52},p.label(p.selected),48,white,true,true);
             text(g,{424,337,798,26},cats[jmin(5,p.selected)],18,white,false,true);
         }
-        const int shownRegion=jlimit(0,int(p.engine.bank.zones.size())-1,p.zone.load());
+        const int shownRegion=displayedRegion();
+        if(shownRegion<0)return;
         if(tab==0 && !zoom){
             drawPlayEnvelope(g,shownRegion,p.engine.bank.zones[shownRegion]);
             drawPlayFilter(g);
@@ -259,8 +261,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             }
             if(p.french||s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
         }
-        waveform(g,shownRegion);
-        drawSampleTransport(g,shownRegion);
+        const auto frame=p.readPlayhead();
+        waveform(g,shownRegion,frame);
+        drawSampleTransport(g,shownRegion,frame.region);
     }else if(tab==2){
         drawModulation(g);
     }else if(tab==3){
@@ -344,8 +347,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
  }
  void mouseDown(const MouseEvent& e)override{
-    ScopedLock guard(p.ui);syncPreview();
+    ScopedLock guard(p.ui);syncPreview();syncRegionFinder();
     int x=int(e.x/scale()),y=int(e.y/scale());
+    if(regionFinder && regionFinder->isVisible()){
+        closeRegionFinder();
+        if(tab<=1 && regionFinderAnchor().contains(x,y))return;
+    }
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     if(statusMouseDown(x,y))return;
     layout();filterList();
@@ -431,6 +438,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseUp(const MouseEvent&)override{finish();}
  void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;releaseKey(note,mouseChannel);drag=-1;draggingEq=false;}
  void resized()override{
+    layoutRegionFinder();
     auto k=scale();search.setBounds(Box(86,326,264,44).toFloat().transformedBy(AffineTransform::scale(k)).toNearestInt());search.setFont(Font(FontOptions(21*k)));
  }
 public:

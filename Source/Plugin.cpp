@@ -69,30 +69,71 @@ public:
  std::atomic<int> currentSwitch{-1},zone{0},generation{0};
  static_assert(sizeof(KeyVelocity)==4 && std::atomic<KeyVelocity>::is_always_lock_free);
  std::atomic<KeyVelocity> performanceKey{KeyVelocity{}};
+ struct Grain {float pos=0,pan=0,power=0;};
+ struct Playhead {
+    int region=-1;
+    float position=0;
+    int grainCount=0;
+    std::array<Grain,16> grains{};
+ };
  struct Marker {
     std::atomic<float> pos{0},power{0},pan{0};
  };
  Marker grainMarkers[16];
- std::atomic<int> grainCount{0};
+ std::atomic<int> grainCount{0},liveRegion{-1};
+ std::atomic<float> position{0},pitch{0},wheel{0};
+ std::atomic<std::uint32_t> playheadRevision{0};
+ static_assert(std::atomic<float>::is_always_lock_free && std::atomic<int>::is_always_lock_free
+               && std::atomic<std::uint32_t>::is_always_lock_free);
+ Playhead readPlayhead()const{
+    // One bounded attempt per paint. If the callback is replacing the frame,
+    // draw the waveform without a cursor until the next refresh.
+    const auto revision=playheadRevision.load(std::memory_order_acquire);
+    if(revision&1u)return {};
+    Playhead frame;
+    frame.region=liveRegion.load(std::memory_order_relaxed);
+    frame.position=position.load(std::memory_order_relaxed);
+    frame.grainCount=grainCount.load(std::memory_order_relaxed);
+    for(int i=0;i<frame.grainCount;++i){
+        const auto& marker=grainMarkers[i];
+        frame.grains[i]={marker.pos.load(std::memory_order_relaxed),
+                         marker.pan.load(std::memory_order_relaxed),
+                         marker.power.load(std::memory_order_relaxed)};
+    }
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if(revision!=playheadRevision.load(std::memory_order_relaxed))return {};
+    return frame;
+ }
  void publishPlayhead(){
+    // Lifecycle changes and audio callbacks serialize writes under the host's
+    // callback lock. Publish region, cursor and grain positions as one frame.
     performanceKey.store(engine.performanceKey(),std::memory_order_relaxed);
-    const auto& region=engine.bank.zones[engine.region];
+    const auto revision=playheadRevision.load(std::memory_order_relaxed);
+    playheadRevision.store(revision+1,std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_release);
+    const int selected=engine.region;
+    const auto& region=engine.bank.zones[selected];
     const auto range=region.sourceRange(engine.bank.samples[region.sample].size());
-    position=range.proportion(engine.cursorFrame);
+    const Voice* latest=nullptr;
     int n=0;
-    for(const auto& v:engine.voice){
-        if(!v.granular||v.key<0||v.region!=engine.region)continue;
+    for(int i=0;i<engine.cfg.voices;++i){
+        const auto& v=engine.voice[i];
+        if(v.key<0 || v.region!=selected)continue;
+        if(!latest || v.event>latest->event)latest=&v;
+        if(!v.granular || n==16)continue;
         for(const auto& g:v.grains.head){
             auto& marker=grainMarkers[n++];
             marker.pos.store(range.proportion(g.pos),std::memory_order_relaxed);
             marker.pan.store(float(g.pan),std::memory_order_relaxed);
             marker.power.store(float(g.weight*v.env),std::memory_order_relaxed);
         }
-        if(n==16)break;
     }
-    grainCount.store(n,std::memory_order_release);
+    zone.store(selected,std::memory_order_relaxed);
+    position.store(latest?range.proportion(latest->pos):0.f,std::memory_order_relaxed);
+    liveRegion.store(latest?selected:-1,std::memory_order_relaxed);
+    grainCount.store(n,std::memory_order_relaxed);
+    playheadRevision.store(revision+2,std::memory_order_release);
  }
- std::atomic<float> position{0},pitch{0},wheel{0};
  RangedAudioParameter* params[Count]{};
  Settings settings;
  CriticalSection ui;
@@ -244,8 +285,7 @@ public:
     paths=wanted;selected=library.indexOf(paths[0]);
     if(newPrimary)++waveformRevision;
     if(newPrimary||recall){
-        currentSwitch=engine.articulation;zone=0;position=0;grainCount=0;
-        performanceKey.store(engine.performanceKey(),std::memory_order_relaxed);
+        currentSwitch=engine.articulation;publishPlayhead();
     }
     recallPending=false;status="READY";
     if(recall)apply(*recall);
@@ -316,9 +356,9 @@ public:
     keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
     ioStatus.prepare(fs);
-    performanceKey.store(KeyVelocity{});
+    publishPlayhead();
  }
- void releaseResources()override{ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();performanceKey.store(KeyVelocity{});}
+ void releaseResources()override{ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();publishPlayhead();}
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
         for(auto& e:rack.part)e.pedal(inputMonitor.pedalDown());
@@ -412,7 +452,7 @@ public:
         lastAudioFrame=outputMeter.push(left,right,n);
     }
     ioStatus.finishBlock(n,lastMidiFrame,lastAudioFrame);
-    publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;midi.clear();
+    publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset){

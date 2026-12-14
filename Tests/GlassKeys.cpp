@@ -12,6 +12,7 @@ int main(){
     if(s.l.size()!=88200)throw std::runtime_error(name);
     return s;
  });
+ if(e.bank.samples.size()!=2 || e.bank.samples[0].sourceName!="Soft.wav" || e.bank.samples[1].sourceName!="Bright.wav")return 1;
  float l[512],r[512];
  for(int k=0;k<2;k++){
     e.reset();e.on(60,k?.95f:.35f);double sum=0,peak=0;

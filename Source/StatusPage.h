@@ -14,7 +14,7 @@ void closeStatus(){
 struct SearchClick final : MouseListener {
     Editor& editor;
     explicit SearchClick(Editor& e):editor(e){}
-    void mouseDown(const MouseEvent&) override {editor.closeStatus();}
+    void mouseDown(const MouseEvent&) override {editor.closeStatus();editor.closeRegionFinder();}
 };
 SearchClick statusSearchClick{*this};
 
