@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.16, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.17, JUCE et C++17.
+
+## Retrouver une banque déplacée — version 0.7.17
+
+Quand une session de la station audio ou un preset `.reborn` réclame un SFZ introuvable, le bandeau en haut de l’instrument indique la couche et le fichier recherchés. Cliquer sur **Choisir un SFZ…** pour sélectionner le fichier à son nouvel emplacement, ou le déposer directement sur le bandeau. Le fichier peut avoir été renommé. Ses échantillons et ses fichiers de mapping doivent rester accessibles.
+
+Si plusieurs couches partageaient exactement la même référence, un seul choix suffit. Pour des références différentes, l’instrument demande les fichiers manquants l’un après l’autre. Le son précédent reste jouable pendant la recherche. Les couches et les réglages de la session ou du preset sont rappelés ensemble lorsque toutes les banques nécessaires sont disponibles.
+
+**Enregistrer après la récupération** pour conserver les nouveaux chemins. Pendant la recherche, la station audio reçoit encore l’état du son actuellement chargé. Pour mettre à jour le fichier `.reborn` lui-même, utiliser **Enregistrer** dans la vue **Couches** après le rappel.
 
 ## Déplacer un preset avec ses banques SFZ — version 0.7.16
 
@@ -82,7 +90,7 @@ CC123 relâche les touches du canal qui l’envoie et respecte la pédale. CC120
 
 Déposer plusieurs fichiers SFZ pour les ajouter à la bibliothèque. Le premier se charge sur A ou sur la couche sélectionnée dans **Couches 06**. Si deux banques portent le même nom, leur dossier apparaît sous le titre. Saisir une partie du nom ou du chemin pour les retrouver. La recherche, la catégorie et le filtre des favoris peuvent être combinés. Les flèches parcourent les résultats de cette liste et l’étoile de la carte agit sur la couche affichée.
 
-À la réouverture d’une session, l’instrument retrouve l’ordre de sa bibliothèque, ses favoris, sa langue et ses quatre couches. Une référence inactive peut rester dans la liste même si son disque est débranché. Si la lecture d’une banque nécessaire échoue, l’instrument indique la couche et le fichier concernés. Le son et les réglages précédents restent disponibles. Rebrancher le disque ou rétablir le chemin indiqué, puis rappeler la session.
+À la réouverture d’une session, l’instrument retrouve l’ordre de sa bibliothèque, ses favoris, sa langue et ses quatre couches. Une référence inactive peut rester dans la liste même si son disque est débranché. Si une banque nécessaire est introuvable, utiliser le bandeau pour la retrouver. Si le SFZ est présent mais qu’un de ses échantillons manque, rétablir ce fichier puis rappeler la session.
 
 Un preset `.reborn` rappelle les banques et les réglages de jeu en conservant la bibliothèque, les favoris et la langue de la session en cours. Les banques du preset s’ajoutent à la liste si nécessaire.
 

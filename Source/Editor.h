@@ -70,7 +70,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     for(auto& path:files)if(path.endsWithIgnoreCase(".sfz"))return true;
     return false;
  }
- void filesDropped(const StringArray& files,int,int)override{
+ void filesDropped(const StringArray& files,int x,int y)override{
+    if(dropOnRelink(files,x,y))return;
     if(isPresetDrop(files)){
         openPresetFile(File(files[0]));
         return;
@@ -93,10 +94,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     g.setColour(c);g.setFont(Font(FontOptions(size,bold?Font::bold:Font::plain)));
     g.drawText(t,b,left?Justification::centredLeft:Justification::centred,true);
  }
- void badge(Graphics& g,Box b,String t,bool on=false){
+ void badge(Graphics& g,Box b,String t,bool on=false,float fontSize=19){
     g.setColour(on?Colour(0xff203d4e):Colour(0xff121924));g.fillRoundedRectangle(b.toFloat(),5);
     g.setColour(on?cyan:Colour(0xff34455d));g.drawRoundedRectangle(b.toFloat(),5,1.4f);
-    text(g,b,t,19,on?cyan:white);
+    text(g,b,t,fontSize,on?cyan:white);
  }
  #include "LayerPage.h"
  #include "MidiPage.h"
@@ -107,6 +108,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  #include "MacroPage.h"
  #include "MasterPage.h"
  #include "StatusPage.h"
+ #include "RelinkPage.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;
     if(isMacro(i)){drawMacro(g,d);return;}
@@ -323,7 +325,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     drawMaster(g);
     library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
-    keyboard(g);captions(g);drawMacroBank(g);drawStatus(g);
+    keyboard(g);captions(g);drawMacroBank(g);drawRelink(g);drawStatus(g);
  }
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
@@ -365,6 +367,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     if(statusMouseDown(x,y))return;
+    if(relinkMouseDown(x,y))return;
     layout();filterList();
     if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
     if(at(1373,145,173,64)){tab=6;zoom=false;return;}

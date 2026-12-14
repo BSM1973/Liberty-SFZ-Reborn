@@ -129,3 +129,9 @@ jobs:
           name: Liberty-SFZ-Reborn-Portable-Example
           path: build/portable-example/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-Relocalisation
+          path: build/previews/relink/*.png
+          if-no-files-found: error

@@ -59,7 +59,23 @@ public:
     bool french=true;
     float xy[2]{.5f,.5f};
     std::optional<Catalogue> catalogue; // Only a host session owns the library and language.
+    bool userRelink=false;
+    std::array<bool,4> verifyBank{}; // Explicit replacements must be reopened even when already cached.
  };
+ struct RelinkRequest {std::uint64_t token;int layer;String path;};
+ struct Recovery {
+    Paths wanted;
+    std::shared_ptr<Recall> recall;
+    int layer;
+ };
+ std::optional<Recovery> recovery;
+ bool repairing=false;
+ std::uint64_t relinkSerial=0; // Guarded by ui. Each offer has its own chooser identity.
+ std::optional<RelinkRequest> getRelinkRequest(){
+    ScopedLock guard(ui);
+    if(!recovery)return {};
+    return RelinkRequest{relinkSerial,recovery->layer,recovery->wanted[recovery->layer]};
+ }
  MidiKeyboardState keys; // Input queue for the on-screen keyboard and preview only.
  MidiBuffer panelMidi;
  InputMonitor inputMonitor;
@@ -295,6 +311,19 @@ public:
  static bool isSfzReference(const String& path){
     return File::isAbsolutePath(path)&&path.endsWithIgnoreCase(".sfz");
  }
+ static bool localBankReference(const String& path){
+    return PresetPaths::nativeAbsoluteSfz(path) || (path.startsWithChar('~') && isSfzReference(path));
+ }
+ // Foreign absolute references can be identified in a saved patch without asking
+ // JUCE to resolve them against the current directory or a local drive.
+ static bool savedBankReference(const String& path){
+    return PresetPaths::savedAbsoluteSfz(path) || (path.startsWithChar('~') && isSfzReference(path));
+ }
+ static String bankLeaf(const String& path){
+    // A native POSIX filename may contain a literal backslash.
+    const auto separators=(path.startsWithChar('/') && !path.startsWith("//"))?path:path.replaceCharacter('\\','/');
+    return separators.fromLastOccurrenceOf("/",false,false);
+}
  String addReferences(const StringArray& files){
     ScopedLock lock(ui);
     String first;
@@ -316,6 +345,7 @@ public:
             Bank next;
             if(id>=0)next=demo(id);
             else{
+                if(!localBankReference(path))throw std::runtime_error("Missing SFZ");
                 File sfz(path);
                 if(!sfz.existsAsFile())throw std::runtime_error("Missing SFZ");
                 if(sfz.getSize()>16000000)throw std::runtime_error("SFZ exceeds 16 MB");
@@ -358,15 +388,51 @@ public:
     wanted[index]=path;
     loadSet(wanted,{});
  }
+ void offerRelink(Recovery pending){
+    recovery=std::move(pending);
+    ++relinkSerial;
+ }
+ void invalidateRelink(){
+    recovery.reset();
+    if(repairing){
+        ++generation;repairing=false;recallPending=false;
+        requested=paths;status="READY";
+    }
+ }
+ bool relinkBank(std::uint64_t token,const File& replacement){
+    ScopedLock guard(ui);
+    if(!recovery || token!=relinkSerial || !PresetPaths::nativeAbsoluteSfz(replacement.getFullPathName()))return false;
+    const auto original=*recovery;
+    const auto& from=original.wanted[original.layer];
+    const auto to=replacement.getFullPathName();
+    auto wanted=original.wanted;
+    auto recall=std::make_shared<Recall>(*original.recall);
+    recall->userRelink=true;
+    for(size_t i=0;i<wanted.size();++i)if(wanted[i]==from){
+        wanted[i]=to;
+        recall->verifyBank[i]=true;
+    }
+    if(auto& catalogue=recall->catalogue){
+        const auto replace=[&](StringArray& entries){
+            StringArray result;
+            for(const auto& entry:entries)result.addIfNotAlreadyThere(entry==from?to:entry);
+            entries.swapWith(result);
+        };
+        replace(catalogue->files);
+        replace(catalogue->stars);
+    }
+    loadSet(std::move(wanted),std::move(recall),original);
+    return true;
+ }
  // Called with ui held. Never wait for the callback lock here: a host can already
  // own it when it calls getStateInformation or setStateInformation.
  bool commitLoad(const Paths& wanted,std::array<Bank,4>& banks,const std::shared_ptr<Recall>& recall){
     if(macroSaveTarget!=nullptr)return false;
     ScopedTryLock audio(getCallbackLock());
     if(!audio.isLocked())return false;
-    const bool newPrimary=paths[0]!=wanted[0];
+    const bool newPrimary=paths[0]!=wanted[0] || !banks[0].zones.empty();
     if(newPrimary || recall)resetSourceAudition();
-    for(int i=0;i<4;i++)if(paths[i]!=wanted[i]){
+    for(int i=0;i<4;i++)if(paths[i]!=wanted[i] || !banks[i].zones.empty()){
         std::swap(rack.part[i].bank,banks[i]);
         if(!recall){rack.part[i].reset();rack.part[i].pedal(inputMonitor.pedalDown());}
     }
@@ -389,27 +455,34 @@ public:
     if(newPrimary||recall){
         currentSwitch=engine.articulation;publishPlayhead();
     }
-    recallPending=false;status="READY";
+    repairing=false;recallPending=false;status="READY";
     if(recall)apply(*recall);
     return true;
  }
- void loadSet(Paths wanted,std::shared_ptr<Recall> recall){
+ void loadSet(Paths wanted,std::shared_ptr<Recall> recall,std::optional<Recovery> retry={}){
     ScopedLock guard(ui);
+    recovery.reset();
+    repairing=retry.has_value();
     const int ticket=++generation;
+    const auto opening=presetOpenSerial;
     requested=wanted;recallPending=bool(recall);status="LOADING";
     const auto previous=paths;
-    if(wanted==previous){
+    const bool residentFiles=recall && std::any_of(wanted.begin(),wanted.end(),localBankReference);
+    if(wanted==previous && !residentFiles){
         if(!recall){status="READY";return;}
         std::array<Bank,4> unchanged;
         if(finishLoad(wanted,unchanged,recall))return;
     }
-    worker.addJob([this,wanted,previous,ticket,recall](){
+    worker.addJob([this,wanted,previous,ticket,opening,recall,retry](){
         std::array<Bank,4> next;
         int layer=0;
         try{
             for(;layer<4;++layer){
                 if(ticket!=generation)return;
-                if(previous[layer]!=wanted[layer])next[layer]=readBank(wanted[layer],ticket);
+                if(previous[layer]!=wanted[layer] || (recall && recall->verifyBank[layer]))
+                    next[layer]=readBank(wanted[layer],ticket);
+                else if(recall && localBankReference(wanted[layer]) && !File(wanted[layer]).existsAsFile())
+                    throw std::runtime_error("Missing SFZ");
             }
             for(;;){
                 {
@@ -421,8 +494,12 @@ public:
         }catch(const std::exception& e){
             ScopedLock lock(ui);
             if(ticket!=generation)return;
-            requested=paths;recallPending=false;
+            requested=paths;repairing=false;recallPending=false;
             String reason=String::fromUTF8(e.what());
+            if(recall && opening==presetOpenSerial && layer<4 && savedBankReference(wanted[layer])){
+                if(retry && retry->wanted[layer]==retry->wanted[retry->layer])offerRelink(*retry);
+                else if(reason=="Missing SFZ")offerRelink({wanted,recall,layer});
+            }
             if(french){
                 if(reason=="Missing SFZ")reason=String::fromUTF8("SFZ introuvable");
                 else if(reason=="SFZ exceeds 16 MB")reason=String::fromUTF8("SFZ de plus de 16 Mo");
@@ -430,7 +507,7 @@ public:
             }
             status=reason;
             if(layer<4){
-                const auto name=isSfzReference(wanted[layer])?File(wanted[layer]).getFileName():wanted[layer];
+                const auto name=bankLeaf(wanted[layer]);
                 status=String(french?"Couche ":"Layer ")+String::charToString('A'+layer)+" / "+name+" / "+reason;
             }
         }
@@ -442,12 +519,13 @@ public:
     // Same-layer presets may change just a route, macro or host parameter.
     // Compare the actual saved patch outside the audio lock, including any
     // parameter snapping, so replaying the same preset can stay clean.
-    const bool comparePatch=recall && !hostRecall && !pathsChanged;
+    const bool comparePatch=recall && !recall->userRelink && !hostRecall && !pathsChanged;
     MemoryBlock before,after;
     if(comparePatch)writeState(before,true);
     if(!commitLoad(wanted,banks,recall))return false;
     if(comparePatch)writeState(after,true);
-    if(hostRecall)catalogueChangedMessage->cancel();
+    if(recall && recall->userRelink)catalogueChangedMessage->request();
+    else if(hostRecall)catalogueChangedMessage->cancel();
     else if(pathsChanged || before!=after)catalogueChangedMessage->request();
     return true;
  }
@@ -616,6 +694,7 @@ public:
  std::uint64_t presetOpenSerial=0; // Guarded by ui.
  PresetOpen beginPresetOpen(const File& file){
     ScopedLock guard(ui);
+    invalidateRelink();
     return {file,++presetOpenSerial,generation.load()};
  }
  bool presetOpenCurrent(const PresetOpen& opening)const{
@@ -678,6 +757,8 @@ public:
  bool readState(const void* data,int bytes,bool preset,const PresetOpen* opening=nullptr){
     ScopedLock lock(ui);
     if(opening && !presetOpenCurrent(*opening))return false;
+    if(!opening)++presetOpenSerial;
+    invalidateRelink();
     if(status!="LOADING")status=preset?"Invalid preset":"Invalid session";
     auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("Reborn"))return false;
     Settings s;std::istringstream in(x->getStringAttribute("options").toStdString());
@@ -722,7 +803,7 @@ public:
     for(auto* c:x->getChildIterator()){
         auto path=c->getStringAttribute("path");
         if(!preset&&c->hasTagName("fav"))state->catalogue->stars.addIfNotAlreadyThere(path);
-        if(!preset&&c->hasTagName("file")&&isSfzReference(path))state->catalogue->files.addIfNotAlreadyThere(path);
+        if(!preset&&c->hasTagName("file")&&savedBankReference(path))state->catalogue->files.addIfNotAlreadyThere(path);
         if(!c->hasTagName("layer"))continue;
         if(index>=4)return false;
         references[index]=c;
@@ -751,31 +832,34 @@ public:
             if(!path.endsWithIgnoreCase(".sfz"))return false;
             // Changed banks are opened by the load worker. An unchanged bank
             // would be reused from RAM, even if its file has disappeared.
-            if(!PresetPaths::nativeAbsoluteSfz(path) || (path==resident[i] && !File(path).existsAsFile())){
+            if(missingLayer<0 && (!PresetPaths::nativeAbsoluteSfz(path) || (path==resident[i] && !File(path).existsAsFile()))){
                 missingLayer=i;
-                break;
             }
         }
     }
     if(opening && !presetOpenCurrent(*opening))return false;
-    if(missingLayer>=0){
-        if(status!="LOADING"){
-            const auto name=wanted[missingLayer].replaceCharacter('\\','/').fromLastOccurrenceOf("/",false,false);
-            status=String(french?"Couche ":"Layer ")+String::charToString('A'+missingLayer)+" / "
-                  +name+" / "+(french?"SFZ introuvable":"Missing SFZ");
-        }
-        return false;
-    }
     if(wanted[0].isEmpty())return false;
     for(const auto& path:wanted){
         if(path.isEmpty())continue;
-        if(!names.contains(path)&&!isSfzReference(path))return false;
+        if(!names.contains(path)&&!savedBankReference(path))return false;
         if(!preset)state->catalogue->files.addIfNotAlreadyThere(path);
     }
     if(!preset){
         auto& catalogue=*state->catalogue;
+        for(int i=catalogue.files.size();--i>=names.size();){
+            const auto& path=catalogue.files[i];
+            if(!localBankReference(path) && std::find(wanted.begin(),wanted.end(),path)==wanted.end())
+                catalogue.files.remove(i);
+        }
         for(int i=catalogue.stars.size();--i>=0;)
             if(!catalogue.files.contains(catalogue.stars[i]))catalogue.stars.remove(i);
+    }
+    if(missingLayer>=0){
+        ++generation;requested=paths;recallPending=false;
+        offerRelink({wanted,state,missingLayer});
+        status=String(french?"Couche ":"Layer ")+String::charToString('A'+missingLayer)+" / "
+              +bankLeaf(wanted[missingLayer])+" / "+(french?"SFZ introuvable":"Missing SFZ");
+        return false;
     }
     loadSet(wanted,state);
     return true;

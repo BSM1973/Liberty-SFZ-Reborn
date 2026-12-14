@@ -102,12 +102,14 @@ static bool libraryRecall() {
     // Same active layers, different session library. Inactive offline files retain their order.
     const float savedCutoff=p.params[Cutoff]->getValue();
     p.params[Cutoff]->setValueNotifyingHost(.89f);
+    const float editedCutoff=p.params[Cutoff]->getValue();
     {
         ScopedLock guard(p.ui);
         p.setStateInformation(session.getData(),int(session.getSize()));
-        UI_EXPECT(p.params[Cutoff]->getValue()==savedCutoff && !p.french);
+        UI_EXPECT(p.params[Cutoff]->getValue()==editedCutoff && p.french);
+        UI_EXPECT(p.library==merged && p.favs==originalStars);
     }
-    UI_EXPECT(waitLoad(p));
+    UI_EXPECT(waitLoad(p) && p.params[Cutoff]->getValue()==savedCutoff);
     UI_EXPECT(p.paths==restoredPaths && p.requested==p.paths && p.library==restoredCatalog);
     UI_EXPECT(p.favs==restoredStars && !p.french && p.selected==restoredCatalog.indexOf(bank));
     MemoryBlock savedAgain;

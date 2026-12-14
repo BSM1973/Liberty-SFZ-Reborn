@@ -5,6 +5,15 @@
 
 namespace reborn {
 struct PresetPaths {
+    // Identify saved references from either desktop OS without interpreting a
+    // foreign volume as a directory on this machine.
+    static bool savedAbsoluteSfz(const juce::String& path) {
+        if (!path.endsWithIgnoreCase(".sfz")) return false;
+        if (path.startsWithChar('/') && !path.startsWith("//")) return true;
+        const auto portable = windowsVolumePath(path);
+        return isDrivePath(portable) || isNetworkPath(portable);
+    }
+
     static bool nativeAbsoluteSfz(const juce::String& path) {
         if (!path.endsWithIgnoreCase(".sfz")) return false;
        #if JUCE_WINDOWS
@@ -49,7 +58,6 @@ struct PresetPaths {
     }
 
 private:
-   #if JUCE_WINDOWS
     static juce::String windowsVolumePath(const juce::String& path) {
         const auto portable = path.replaceCharacter('\\', '/');
         if (portable.startsWithIgnoreCase("//?/UNC/")) return "//" + portable.substring(8);
@@ -68,8 +76,6 @@ private:
         const int serverEnd = path.indexOfChar(2, '/');
         return serverEnd > 2 && path.indexOfChar(serverEnd + 1, '/') > serverEnd + 1;
     }
-   #endif
-
     static juce::String volumeKey(const juce::File& file) {
         const auto& path = file.getFullPathName();
        #if JUCE_WINDOWS
