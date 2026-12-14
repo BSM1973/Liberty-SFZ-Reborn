@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.17, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.18, JUCE et C++17.
+
+## Retrouver plusieurs banques dans un dossier — version 0.7.18
+
+Si les banques d’un projet ont changé de disque, rouvrir la session ou le preset `.reborn`, puis cliquer sur **Dossier…** dans le bandeau **SFZ introuvable**. On peut aussi déposer le dossier directement sur le bandeau. L’instrument cherche les SFZ manquants dans ce dossier et ses sous-dossiers. Les banques déjà accessibles gardent leur emplacement.
+
+La recherche utilise le nom de fichier enregistré. Si un nom est absent, apparaît plusieurs fois ou désignait deux banques distinctes, le bandeau indique la couche à vérifier. Utiliser **Choisir un SFZ…** pour désigner le bon fichier, notamment s’il a été renommé. Le son précédent reste jouable jusqu’à la récupération de toutes les couches. Enregistrer ensuite le projet ou le preset pour conserver les chemins retrouvés.
+
+Pour essayer avec le kit **Glass Split**, renommer son dossier `Banks` en `Banques concert`, ouvrir `Presets/Glass Split.reborn` et déposer `Banques concert` sur le bandeau. Jouer les notes MIDI 59 puis 60 pour entendre la transition entre GlassKeys et Alternance.
 
 ## Retrouver une banque déplacée — version 0.7.17
 

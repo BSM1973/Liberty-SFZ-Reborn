@@ -65,19 +65,30 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  static bool isPresetDrop(const StringArray& files){
     return files.size()==1 && File::isAbsolutePath(files[0]) && files[0].endsWithIgnoreCase(".reborn");
  }
+ static bool isFolderDrop(const StringArray& files){
+    return files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory();
+ }
+ static bool isDroppedBank(const String& path){
+    return Plugin::isSfzReference(path) && !File(path).isDirectory();
+ }
  bool isInterestedInFileDrag(const StringArray& files)override{
-    if(isPresetDrop(files))return true;
-    for(auto& path:files)if(path.endsWithIgnoreCase(".sfz"))return true;
-    return false;
+    if(files.size()==1){
+        if(isFolderDrop(files))return p.getRelinkRequest().has_value();
+        return isPresetDrop(files) || Plugin::isSfzReference(files[0]);
+    }
+    return std::any_of(files.begin(),files.end(),isDroppedBank);
  }
  void filesDropped(const StringArray& files,int x,int y)override{
-    if(dropOnRelink(files,x,y))return;
+    const bool folder=isFolderDrop(files);
+    if(dropOnRelink(files,x,y,folder) || folder)return;
     if(isPresetDrop(files)){
         openPresetFile(File(files[0]));
         return;
     }
+    StringArray banks;
+    for(const auto& path:files)if(isDroppedBank(path))banks.add(path);
     ScopedLock guard(p.ui);
-    importReferences(files,libraryLayer());
+    importReferences(banks,libraryLayer());
  }
  void layout(){
     knobs={{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};

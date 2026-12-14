@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
 #include "PresetPaths.h"
+#include "FolderRelink.h"
 #include "Layers.h"
 #include "Audition.h"
 #include "MidiTools.h"
@@ -62,11 +63,13 @@ public:
     bool userRelink=false;
     std::array<bool,4> verifyBank{}; // Explicit replacements must be reopened even when already cached.
  };
- struct RelinkRequest {std::uint64_t token;int layer;String path;};
+ using FolderIssue=FolderRelink::Issue;
+ struct RelinkRequest {std::uint64_t token;int layer;String path;FolderIssue issue;};
  struct Recovery {
     Paths wanted;
     std::shared_ptr<Recall> recall;
     int layer;
+    FolderIssue issue=FolderIssue::none;
  };
  std::optional<Recovery> recovery;
  bool repairing=false;
@@ -74,7 +77,7 @@ public:
  std::optional<RelinkRequest> getRelinkRequest(){
     ScopedLock guard(ui);
     if(!recovery)return {};
-    return RelinkRequest{relinkSerial,recovery->layer,recovery->wanted[recovery->layer]};
+    return RelinkRequest{relinkSerial,recovery->layer,recovery->wanted[recovery->layer],recovery->issue};
  }
  MidiKeyboardState keys; // Input queue for the on-screen keyboard and preview only.
  MidiBuffer panelMidi;
@@ -399,30 +402,68 @@ public:
         requested=paths;status="READY";
     }
  }
- bool relinkBank(std::uint64_t token,const File& replacement){
-    ScopedLock guard(ui);
-    if(!recovery || token!=relinkSerial || !PresetPaths::nativeAbsoluteSfz(replacement.getFullPathName()))return false;
-    const auto original=*recovery;
-    const auto& from=original.wanted[original.layer];
-    const auto to=replacement.getFullPathName();
-    auto wanted=original.wanted;
+ static std::shared_ptr<Recall> stageRelink(const Recovery& original,const Paths& wanted){
     auto recall=std::make_shared<Recall>(*original.recall);
     recall->userRelink=true;
-    for(size_t i=0;i<wanted.size();++i)if(wanted[i]==from){
-        wanted[i]=to;
-        recall->verifyBank[i]=true;
-    }
+    for(size_t i=0;i<wanted.size();++i)
+        if(wanted[i]!=original.wanted[i] || original.wanted[i]==original.wanted[original.layer])
+            recall->verifyBank[i]=true;
     if(auto& catalogue=recall->catalogue){
         const auto replace=[&](StringArray& entries){
             StringArray result;
-            for(const auto& entry:entries)result.addIfNotAlreadyThere(entry==from?to:entry);
+            for(const auto& entry:entries){
+                auto layer=std::find(original.wanted.begin(),original.wanted.end(),entry);
+                result.addIfNotAlreadyThere(layer==original.wanted.end()?entry:wanted[size_t(layer-original.wanted.begin())]);
+            }
             entries.swapWith(result);
         };
         replace(catalogue->files);
         replace(catalogue->stars);
     }
+    return recall;
+ }
+ bool relinkBank(std::uint64_t token,const File& replacement){
+    ScopedLock guard(ui);
+    if(!recovery || token!=relinkSerial || !PresetPaths::nativeAbsoluteSfz(replacement.getFullPathName()))return false;
+    auto original=*recovery;
+    original.issue=FolderIssue::none;
+    const auto& from=original.wanted[original.layer];
+    auto wanted=original.wanted;
+    for(auto& path:wanted)if(path==from)path=replacement.getFullPathName();
+    auto recall=stageRelink(original,wanted);
     loadSet(std::move(wanted),std::move(recall),original);
     return true;
+ }
+ bool relinkFolder(std::uint64_t token,const File& folder){
+    ScopedLock guard(ui);
+    if(!recovery || token!=relinkSerial || folder==File{})return false;
+    const auto original=*recovery;
+    loadSet(original.wanted,original.recall,original,folder);
+    return true;
+ }
+ static String folderIssueText(FolderIssue issue,bool fr){
+    switch(issue){
+        case FolderIssue::notFound:return fr?"Absent du dossier":"Not found in folder";
+        case FolderIssue::ambiguous:return fr?"Nom ambigu":"Ambiguous filename";
+        case FolderIssue::unreadable:return fr?"Dossier illisible":"Cannot search folder";
+        case FolderIssue::invalidBank:return fr?"Banque illisible":"Cannot load bank";
+        default:return {};
+    }
+ }
+ FolderRelink::Result searchFolder(const File& folder,const Recovery& original,Paths& wanted,int ticket){
+    Paths missingNames{};
+    for(int i=0;i<4;++i){
+        const auto& ref=original.wanted[i];
+        if(savedBankReference(ref) && !(localBankReference(ref) && File(ref).existsAsFile()))
+            missingNames[i]=FolderRelink::matchName(bankLeaf(ref));
+    }
+    try{
+        return FolderRelink::search(folder,original.wanted,missingNames,original.layer,wanted,
+                                    [&]{return ticket!=generation;});
+    }catch(const std::exception&){
+        // Native path conversion can fail independently of iterator error codes.
+        return {FolderIssue::unreadable,original.layer};
+    }
  }
  // Called with ui held. Never wait for the callback lock here: a host can already
  // own it when it calls getStateInformation or setStateInformation.
@@ -459,7 +500,7 @@ public:
     if(recall)apply(*recall);
     return true;
  }
- void loadSet(Paths wanted,std::shared_ptr<Recall> recall,std::optional<Recovery> retry={}){
+ void loadSet(Paths wanted,std::shared_ptr<Recall> recall,std::optional<Recovery> retry={},File folder={}){
     ScopedLock guard(ui);
     recovery.reset();
     repairing=retry.has_value();
@@ -468,22 +509,48 @@ public:
     requested=wanted;recallPending=bool(recall);status="LOADING";
     const auto previous=paths;
     const bool residentFiles=recall && std::any_of(wanted.begin(),wanted.end(),localBankReference);
-    if(wanted==previous && !residentFiles){
+    if(wanted==previous && !residentFiles && !retry){
         if(!recall){status="READY";return;}
         std::array<Bank,4> unchanged;
         if(finishLoad(wanted,unchanged,recall))return;
     }
-    worker.addJob([this,wanted,previous,ticket,opening,recall,retry](){
+    worker.addJob([this,wanted,previous,ticket,opening,recall,retry,folder]() mutable {
         std::array<Bank,4> next;
         int layer=0;
         try{
-            for(;layer<4;++layer){
+            if(folder!=File{}){
+                const auto result=searchFolder(folder,*retry,wanted,ticket);
+                ScopedLock lock(ui);
+                if(ticket!=generation)return;
+                if(result.issue!=FolderIssue::none){
+                    retry->layer=result.layer;
+                    retry->issue=result.issue;
+                    offerRelink(*retry);
+                    requested=paths;repairing=false;recallPending=false;
+                    status=bankLeaf(retry->wanted[result.layer])+" / "+folderIssueText(result.issue,french);
+                    return;
+                }
+                recall=stageRelink(*retry,wanted);
+                // Even previously resident SFZs can have lost a sample on disk.
+                // A folder repair must result in a patch that can be reopened.
+                for(size_t i=0;i<wanted.size();++i)
+                    if(savedBankReference(wanted[i]))recall->verifyBank[i]=true;
+                requested=wanted;
+            }
+            std::array<int,4> order{0,1,2,3};
+            // Validate the bank just picked before asking for another missing
+            // layer, even if a folder search previously highlighted layer D.
+            if(retry && folder==File{})
+                std::rotate(order.begin(),order.begin()+retry->layer,order.begin()+retry->layer+1);
+            for(auto index:order){
+                layer=index;
                 if(ticket!=generation)return;
                 if(previous[layer]!=wanted[layer] || (recall && recall->verifyBank[layer]))
                     next[layer]=readBank(wanted[layer],ticket);
                 else if(recall && localBankReference(wanted[layer]) && !File(wanted[layer]).existsAsFile())
                     throw std::runtime_error("Missing SFZ");
             }
+            layer=4;
             for(;;){
                 {
                     ScopedLock lock(ui);
@@ -497,8 +564,13 @@ public:
             requested=paths;repairing=false;recallPending=false;
             String reason=String::fromUTF8(e.what());
             if(recall && opening==presetOpenSerial && layer<4 && savedBankReference(wanted[layer])){
-                if(retry && retry->wanted[layer]==retry->wanted[retry->layer])offerRelink(*retry);
+                if(folder!=File{}){
+                    retry->layer=layer;
+                    retry->issue=FolderIssue::invalidBank;
+                    offerRelink(*retry);
+                }else if(retry && retry->wanted[layer]==retry->wanted[retry->layer])offerRelink(*retry);
                 else if(reason=="Missing SFZ")offerRelink({wanted,recall,layer});
+                else if(retry && recall->verifyBank[layer])offerRelink({wanted,recall,layer,FolderIssue::invalidBank});
             }
             if(french){
                 if(reason=="Missing SFZ")reason=String::fromUTF8("SFZ introuvable");

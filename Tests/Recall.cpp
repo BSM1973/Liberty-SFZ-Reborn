@@ -19,6 +19,8 @@ struct EditorTest {
     static bool librarySearch(const File& previews);
     static bool libraryHostChanges(const File& examples);
     static bool portablePreset(const File& examples);
+    static bool relinkFolder(const File& examples);
+    static bool relinkFolderUI(const File& examples,const File& previews);
     static bool relinkRecall(const File& examples);
     static bool relinkUI(const File& examples,const File& previews);
     static bool portableExample(const File& examples,const File& destination);
@@ -260,6 +262,8 @@ static bool stereoSpectrum() {
 #include "PortablePreset.h"
 #include "RelinkRecall.h"
 #include "RelinkUI.h"
+#include "RelinkFolder.h"
+#include "RelinkFolderUI.h"
 #include "PortableExample.h"
 #include "KeyboardMidi.h"
 #include "KeyboardUI.h"
@@ -286,6 +290,8 @@ int main(int argc,char** argv){
         return EditorTest::regionSource(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--portable-example")
         return EditorTest::portableExample(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
+    if(argc==4 && String(argv[1])=="--relink-folder-ui")
+        return EditorTest::relinkFolderUI(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--relink-ui")
         return EditorTest::relinkUI(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--loop-overview")
@@ -317,6 +323,8 @@ int main(int argc,char** argv){
         return EditorTest::libraryHostChanges(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--portable-preset")
         return EditorTest::portablePreset(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--relink-folder")
+        return EditorTest::relinkFolder(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--relink-recall")
         return EditorTest::relinkRecall(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--sample-lab")
