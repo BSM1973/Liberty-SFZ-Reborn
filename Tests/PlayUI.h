@@ -23,6 +23,11 @@ bool EditorTest::play(const File& previews) {
     };
     const Image initialEnv=envelope(),initialFilter=filter();
     UI_EXPECT(initialEnv.isValid() && initialFilter.isValid());
+    // The original faceplate's ADSR lettering must be fully covered beside the new time label.
+    const auto clearedLabel=editor.createComponentSnapshot({851,760,38,22});
+    for(int x=0;x<clearedLabel.getWidth();++x)
+        for(int y=1;y<clearedLabel.getHeight();++y)
+            UI_EXPECT(std::abs(int(clearedLabel.getPixelAt(x,y).getBlue())-clearedLabel.getPixelAt(x,0).getBlue())<5);
 
     // Repeat the same attack with fresh voices and measure its first 16 ms.
     AudioBuffer<float> audio(2,256);

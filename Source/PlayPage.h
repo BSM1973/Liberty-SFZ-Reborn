@@ -44,6 +44,7 @@ void drawPlayEnvelope(Graphics& g,int regionIndex,const Region& region) {
     mark(env.attack+env.decay,sustain);
     mark(keyUp,sustain);
 
+    g.setOpacity(1.f);
     g.drawImage(pages[0],600,752,294,35,600,790,294,1);
     String time(duration,2);
     if(p.french)time=time.replaceCharacter('.',',');
