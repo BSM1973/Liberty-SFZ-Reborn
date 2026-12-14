@@ -105,10 +105,13 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     g.setColour(c);g.setFont(Font(FontOptions(size,bold?Font::bold:Font::plain)));
     g.drawText(t,b,left?Justification::centredLeft:Justification::centred,true);
  }
- void badge(Graphics& g,Box b,String t,bool on=false,float fontSize=19){
+ void badge(Graphics& g,Box b,String t,bool on=false,float fontSize=19,float minTextScale=1.f){
     g.setColour(on?Colour(0xff203d4e):Colour(0xff121924));g.fillRoundedRectangle(b.toFloat(),5);
     g.setColour(on?cyan:Colour(0xff34455d));g.drawRoundedRectangle(b.toFloat(),5,1.4f);
-    text(g,b,t,fontSize,on?cyan:white);
+    if(minTextScale<1.f){
+        g.setColour(on?cyan:white);g.setFont(Font(FontOptions(fontSize)));
+        g.drawFittedText(t,b.reduced(3,0),Justification::centred,1,minTextScale);
+    }else text(g,b,t,fontSize,on?cyan:white);
  }
  #include "LayerPage.h"
  #include "MidiPage.h"

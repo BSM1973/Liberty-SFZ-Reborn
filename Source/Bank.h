@@ -52,6 +52,9 @@ struct Bank {
     std::vector<Sample> samples;
     std::vector<Region> zones;
     std::shared_ptr<StreamCache> stream;
+    // SFZ sample opcode -> file opened. A recall can validate resident sources
+    // on the loader thread without retaining decoded audio or copying the bank.
+    std::shared_ptr<const std::map<string,string>> sourceFiles;
     std::array<bool,128> switches{},sticky{};
     std::array<string,128> labels{};
     int initial=-1;

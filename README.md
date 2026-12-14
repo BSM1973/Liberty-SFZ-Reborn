@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.18, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.19, JUCE et C++17.
+
+## Retrouver les échantillons audio d’un SFZ — version 0.7.19
+
+Si le SFZ est à sa place mais qu’un fichier son a déménagé, le bandeau **Audio manquant** affiche la couche et le nom du fichier. Cliquer sur **Dossier audio…** ou déposer sur le bandeau le dossier qui contient directement ce fichier. Par exemple, pour `Piano/Samples/C4.wav`, choisir le dossier qui contient maintenant `C4.wav`. Les fichiers audio doivent conserver leurs noms.
+
+Ce choix s’applique aux autres échantillons que la même banque cherchait dans le même répertoire. Si un autre fichier a été rangé ailleurs, le bandeau demande son dossier à son tour. Deux couches qui utilisent des banques différentes peuvent ainsi retrouver chacune leur propre fichier, même si les noms sont identiques. Un échantillon revenu à l’emplacement prévu par le SFZ reprend la priorité.
+
+Après la récupération, enregistrer la session ou le preset `.reborn` pour mémoriser les dossiers audio. Les nouveaux chemins sont conservés dans le projet ou le preset. Le SFZ d’origine peut donc rester en lecture seule.
 
 ## Retrouver plusieurs banques dans un dossier — version 0.7.18
 
@@ -12,7 +20,7 @@ Pour essayer avec le kit **Glass Split**, renommer son dossier `Banks` en `Banqu
 
 ## Retrouver une banque déplacée — version 0.7.17
 
-Quand une session de la station audio ou un preset `.reborn` réclame un SFZ introuvable, le bandeau en haut de l’instrument indique la couche et le fichier recherchés. Cliquer sur **Choisir un SFZ…** pour sélectionner le fichier à son nouvel emplacement, ou le déposer directement sur le bandeau. Le fichier peut avoir été renommé. Ses échantillons et ses fichiers de mapping doivent rester accessibles.
+Quand une session de la station audio ou un preset `.reborn` réclame un SFZ introuvable, le bandeau en haut de l’instrument indique la couche et le fichier recherchés. Cliquer sur **Choisir un SFZ…** pour sélectionner le fichier à son nouvel emplacement, ou le déposer directement sur le bandeau. Le fichier peut avoir été renommé. Choisir un SFZ de remplacement dont les échantillons et les fichiers de mapping sont accessibles. Si seul le dossier audio d’une banque a changé, utiliser **Dossier audio…** dans le bandeau **Audio manquant**.
 
 Si plusieurs couches partageaient exactement la même référence, un seul choix suffit. Pour des références différentes, l’instrument demande les fichiers manquants l’un après l’autre. Le son précédent reste jouable pendant la recherche. Les couches et les réglages de la session ou du preset sont rappelés ensemble lorsque toutes les banques nécessaires sont disponibles.
 
@@ -98,7 +106,7 @@ CC123 relâche les touches du canal qui l’envoie et respecte la pédale. CC120
 
 Déposer plusieurs fichiers SFZ pour les ajouter à la bibliothèque. Le premier se charge sur A ou sur la couche sélectionnée dans **Couches 06**. Si deux banques portent le même nom, leur dossier apparaît sous le titre. Saisir une partie du nom ou du chemin pour les retrouver. La recherche, la catégorie et le filtre des favoris peuvent être combinés. Les flèches parcourent les résultats de cette liste et l’étoile de la carte agit sur la couche affichée.
 
-À la réouverture d’une session, l’instrument retrouve l’ordre de sa bibliothèque, ses favoris, sa langue et ses quatre couches. Une référence inactive peut rester dans la liste même si son disque est débranché. Si une banque nécessaire est introuvable, utiliser le bandeau pour la retrouver. Si le SFZ est présent mais qu’un de ses échantillons manque, rétablir ce fichier puis rappeler la session.
+À la réouverture d’une session, l’instrument retrouve l’ordre de sa bibliothèque, ses favoris, sa langue et ses quatre couches. Une référence inactive peut rester dans la liste même si son disque est débranché. Si une banque nécessaire est introuvable, utiliser le bandeau pour la retrouver. Si le fichier SFZ est présent et qu’un échantillon manque, indiquer son nouvel emplacement avec **Dossier audio…**.
 
 Un preset `.reborn` rappelle les banques et les réglages de jeu en conservant la bibliothèque, les favoris et la langue de la session en cours. Les banques du preset s’ajoutent à la liste si nécessaire.
 

@@ -39,6 +39,40 @@ static bool readyWave(const WaveformPreview::Data& data) {
     return data.status.load()==WaveformPreview::Status::ready;
 }
 
+bool EditorTest::streamedSampleRelink() {
+    StereoExample example;
+    UI_EXPECT(example.write());
+    const auto folder=example.dir.getChildFile("Audio live");
+    const auto relocated=folder.getChildFile("Pulse.wav");
+    UI_EXPECT(folder.createDirectory().wasOk() && example.dir.getChildFile("Pulse.wav").moveFileTo(relocated));
+
+    auto proc=std::make_unique<Plugin>();
+    proc->prepareToPlay(44100,256);
+    proc->setNonRealtime(true);
+    proc->load(example.bank.getFullPathName());
+    UI_EXPECT(!waitLoad(*proc));
+    const auto missing=proc->getRelinkRequest();
+    UI_EXPECT(missing && missing->layer==0 && missing->sample=="Pulse.wav");
+    UI_EXPECT(proc->relinkSampleFolder(missing->token,folder) && waitLoad(*proc));
+    const auto& bank=proc->engine.bank;
+    UI_EXPECT(bank.samples.size()==1 && bank.stream && bank.samples[0].file>=0);
+    UI_EXPECT(bank.samples[0].streamPath==relocated.getFullPathName().toStdString());
+
+    Editor editor(*proc);
+    const auto& wave=editor.waveData(bank.zones.front());
+    UI_EXPECT(readyWave(wave) && wave.peaks[WaveformPreview::columns/2]>.99f);
+    AudioBuffer<float> audio(2,256);
+    MidiBuffer notes;
+    notes.addEvent(MidiMessage::noteOn(1,60,.85f),0);
+    float rightPeak=0.f;
+    for(int i=0;i<100;++i){
+        proc->processBlock(audio,notes);
+        rightPeak=jmax(rightPeak,audio.getMagnitude(1,0,audio.getNumSamples()));
+    }
+    UI_EXPECT(rightPeak>.001f && bank.stream->errors==0);
+    return true;
+}
+
 bool EditorTest::sampleLab(const File& previews) {
     StereoExample example;
     UI_EXPECT(example.write());
