@@ -9,6 +9,7 @@ struct TestClock final:juce::AudioPlayHead {
         PositionInfo info;info.setBpm(150.);info.setPpqPosition(ppq);info.setIsPlaying(running);return info;
     }
 };
+#define FX_EXPECT(condition) do { if (!(condition)) { std::cerr << "FX control at line " << __LINE__ << ": " #condition << '\n'; return false; } } while (false)
 struct EditorTest {
     static bool screenshot(Editor& editor,const File& dir,const String& name) {
         if (dir == File{}) return true;
@@ -37,28 +38,28 @@ struct EditorTest {
         };
         auto click=[&](Point<int> point){mouse(point,point);};
         click({1040,176});
-        if(editor.tab!=4 || editor.fxSelected!=-1) return false;
-        if(!screenshot(editor,previews,"FX-01-Francais")) return false;
+        FX_EXPECT(editor.tab==4 && editor.fxSelected==-1);
+        FX_EXPECT(screenshot(editor,previews,"FX-01-Francais"));
         click({1750,177});
-        if(proc.french || editor.effects[FxCompressor]!="Compressor") return false;
-        if(!screenshot(editor,previews,"FX-02-English")) return false;
+        FX_EXPECT(!proc.french && editor.effects[FxCompressor]=="Compressor");
+        FX_EXPECT(screenshot(editor,previews,"FX-02-English"));
         click(editor.cardPower(1).getCentre());
-        if(!proc.published.fx[FxDelay]) return false;
+        FX_EXPECT(proc.published.fx[FxDelay]);
         click(editor.cardMove(2,1).getCentre());
-        if(editor.fxPage!=1 || proc.published.order[3]!=FxReverb || proc.published.order[2]!=FxEq) return false;
+        FX_EXPECT(editor.fxPage==1 && proc.published.order[3]==FxReverb && proc.published.order[2]==FxEq);
         click(editor.cardMove(0,-1).getCentre());
-        if(editor.fxPage!=0 || proc.published.order[3]!=FxEq) return false;
+        FX_EXPECT(editor.fxPage==0 && proc.published.order[3]==FxEq);
         click(editor.pageMove(1).getCentre());
         click(editor.cardName(0).getCentre());
-        if(editor.fxSelected!=FxEq) return false;
+        FX_EXPECT(editor.fxSelected==FxEq);
         click(editor.detailPower().getCentre());
-        if(!proc.published.fx[FxEq]) return false;
+        FX_EXPECT(proc.published.fx[FxEq]);
         const auto graph=editor.spectrumBox();
         const int x=editor.bandX(3), top=graph.getY()+graph.getHeight()/4;
         mouse({x,graph.getCentreY()},{x,top});
-        if(std::abs(editor.val(EqGain3)-6)>.2 || editor.drag!=-1) return false;
+        FX_EXPECT(std::abs(editor.val(EqGain3)-6)<=.2 && editor.drag==-1);
         mouse({x,top},{x,top},2);
-        if(editor.val(EqGain3)!=0) return false;
+        FX_EXPECT(editor.val(EqGain3)==0);
         mouse({editor.bandX(1),graph.getCentreY()},{editor.bandX(1),top});
         mouse({editor.bandX(5),graph.getCentreY()},{editor.bandX(5),graph.getCentreY()+30});
         click({1610,176});
@@ -71,18 +72,19 @@ struct EditorTest {
             proc.processBlock(audio,notes);
             editor.spectrum.update(proc.outputTap,block*11.);
         }
-        if (*std::max_element(editor.spectrum.levels.begin(),editor.spectrum.levels.end())<=-65) return false;
-        if(!screenshot(editor,previews,"FX-03-Egaliseur")) return false;
+        FX_EXPECT(*std::max_element(editor.spectrum.levels.begin(),editor.spectrum.levels.end())>-65);
+        FX_EXPECT(screenshot(editor,previews,"FX-03-Egaliseur"));
         click(editor.chainButton().getCentre());
         click(editor.pageMove(1).getCentre());
         click(editor.pageMove(1).getCentre());
-        if(editor.fxPage!=3) return false;
+        FX_EXPECT(editor.fxPage==3);
         click(editor.cardName(0).getCentre());
-        if(editor.fxSelected!=FxCrusher) return false;
+        FX_EXPECT(editor.fxSelected==FxCrusher);
         click(editor.chainButton().getCentre());
         click(editor.outputButton().getCentre());
         click(editor.detailPower().getCentre());
-        return editor.fxSelected==FxCount && editor.val(LimiterOn)==0;
+        FX_EXPECT(editor.fxSelected==FxCount && editor.val(LimiterOn)==0);
+        return true;
     }
     static bool run(Plugin& proc){
         Editor editor(proc);

@@ -71,6 +71,18 @@ public:
            (i>=EqGain0&&i<=EqGain7)||i==CompThreshold||i==CompRatio)step=.01f;
         if(i==CompAttack)step=.1f;
         NormalisableRange<float> scale(s.min,s.max,step);
+        if (i >= EqGain0 && i <= EqGain7) {
+            // Anchor the hundredth-dB grid at 0. A fused lo + interval * steps
+            // can otherwise turn a flat EQ band into a small negative gain.
+            using Remap = NormalisableRange<float>::ValueRemapFunction;
+            scale = NormalisableRange<float>(s.min, s.max, Remap{}, Remap{},
+                [](float low, float high, float db) {
+                    if (!std::isfinite(db)) return 0.f;
+                    const long cents = std::lround(100.0 * jlimit(low, high, db));
+                    return static_cast<float>(cents) / 100.f;
+                });
+            scale.interval = step;
+        }
         if(i==Cutoff||i==Rate||i==Attack||i==Release||i==Decay)scale.setSkewForCentre(i==Cutoff?1500.f:i==Rate?2.f:450.f);
         addParameter(params[i]=new AudioParameterFloat(ParameterID("param"+String(i),1),s.name,scale,s.def));
     };
