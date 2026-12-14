@@ -1,6 +1,7 @@
 #pragma once
 #include "Granular.h"
 #include "FxRack.h"
+#include "Modulation.h"
 #include <array>
 namespace reborn {
 struct Route {int src=0,dst=0,amount=36;bool active=true;};
@@ -17,10 +18,7 @@ struct Settings {
  double velocity(double v)const {
     return std::pow(v,(curve==0?1.:curve==1?.55:curve==2?1.7:0.)*(1.55-p[Sensitivity]*.01));
  }
- double wave(double x)const {
-    x+=p[Phase]/360.; x-=std::floor(x);
-    return shape==0?std::sin(tau*x):shape==1?1-4*std::abs(x-.5):shape==2?2*x-1:x<.5?1:-1;
- }
+ LfoCurve lfoCurve()const{return {shape,p[Phase],p[Rate],p[Depth],p[Lag]};}
 };
 struct Voice {
  GrainPair grains;
@@ -41,6 +39,10 @@ struct Engine {
  Bank bank;
  Settings cfg;
  double sr=44100,bend=0,mod=0,pressure=0,phase=0,lfo=0;
+ double phaseOrigin=0,clockRate=0;
+ std::uint64_t clockSamples=0;
+ int controlOffset=0;
+ double controlLfo=0;
  bool sustain=false,offline=false;
  int articulation=-1;
  unsigned rng=1234567;
@@ -62,7 +64,11 @@ struct Engine {
  double cursorFrame=0;
  void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};leadKey=-1;region=0;cursorFrame=0;sustain=false;}
  void prepare(double fs){
-    sr=fs;fxProcessor.prepare(sr);reset();
+    sr=fs;
+    phase=phaseOrigin=clockRate=0;
+    lfo=controlLfo=0;
+    clockSamples=0;controlOffset=0;
+    fxProcessor.prepare(sr);reset();
  }
  int mostRecentHeld(std::uint64_t before=UINT64_MAX)const{
     int latest=-1;
@@ -275,26 +281,53 @@ struct Engine {
     fxProcessor.update(p,cfg.fx,cfg.order);
     const int halfLength=std::max(2,int(std::round(sr*p[GrainSize]*.0005)));
     for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
+    constexpr int quantum=16;
+    if(clockRate!=p[Rate]){
+        phaseOrigin=phase;clockSamples=0;clockRate=p[Rate];
+    }
+    const auto curve=cfg.lfoCurve();
+    double periodic=curve.at(phase);
+    const double fullRetention=curve.retention(quantum/sr);
     while(count>0){
-        int frames=std::min(count,16);count-=frames;
+        int frames=std::min(count,quantum-controlOffset);count-=frames;
         double dt=frames/sr;
-        phase+=dt*p[Rate];phase-=std::floor(phase);
-        lfo+=(cfg.wave(phase)*p[Depth]*.01-lfo)*dt/(dt+.001*p[Lag]);
+        if(controlOffset==0)controlLfo=p[Lag]>0?lfo:periodic;
+        const double residual=lfo-periodic;
+        clockSamples+=frames;
+        phase=LfoCurve::wrap(phaseOrigin+double(clockSamples)*clockRate/sr);
+        periodic=curve.at(phase);
+        lfo=periodic+residual*(frames==quantum?fullRetention:curve.retention(dt));
+        controlOffset=(controlOffset+frames)%quantum;
+
+        // All voices share the clock, wheel and channel pressure. Velocity is
+        // applied per voice for pitch/level/pan and once for the shared filter/drive.
+        const double source[]={controlLfo,0,mod,pressure};
+        double base[5]{},velocityGain[5]{};
+        for(int q=0;q<cfg.routes;++q){
+            const auto& route=cfg.route[q];
+            if(!route.active)continue;
+            const double amount=.01*route.amount;
+            if(route.src==1)velocityGain[route.dst]+=amount;
+            else base[route.dst]+=amount*source[route.src];
+        }
         int active[64],used=0;
-        double cut=0,texture=p[Texture]*.01;
+        const Voice* globalVoice=nullptr;
+        int globalPriority=-1;
         for(int i=0;i<cfg.voices;i++){
             auto& v=voice[i];if(v.key<0)continue;
             active[used++]=i;
             auto& z=bank.zones[v.region];auto& s=bank.samples[z.sample];
-            double src[]={lfo,v.velocity,mod,pressure},dest[5]{};
-            for(int q=0;q<cfg.routes;q++){
-                auto& a=cfg.route[q];if(a.active)dest[a.dst]+=a.amount*.01*src[a.src];
+            // Held/sustained attacks take precedence over ringing attacks, then release regions.
+            int priority=0;
+            if(z.trigger==Trigger::attack)priority=(!v.released && (notes[v.key].down || v.pedal))?2:1;
+            if(!globalVoice || priority>globalPriority || (priority==globalPriority && v.event>globalVoice->event)){
+                globalVoice=&v;globalPriority=priority;
             }
-            cut=dest[0];texture=std::clamp(.01*p[Texture]+dest[1],0.,1.);
-            v.pan=std::clamp(z.pan+dest[4],-1.,1.);
-            v.amp=z.gain*v.velocity*.45*std::clamp(1+dest[3]+pressure*p[Pressure]*.01,0.,3.);
+            auto destination=[&](int id){return base[id]+v.velocity*velocityGain[id];};
+            v.pan=std::clamp(z.pan+destination(4),-1.,1.);
+            v.amp=z.gain*v.velocity*.45*std::clamp(1+destination(3)+pressure*p[Pressure]*.01,0.,3.);
             v.slide*=p[Glide]>0?std::exp(-dt*1000/p[Glide]):0.;
-            double pitch=v.key-z.root+z.tuning+p[Transpose]+bend*p[Bend]+v.slide+dest[2]*12+lfo*(mod+.002*p[Motion]);
+            double pitch=v.key-z.root+z.tuning+p[Transpose]+bend*p[Bend]+v.slide+destination(2)*12+controlLfo*(mod+.002*p[Motion]);
             bool granular=p[GranularOn]>=.5f&&z.trigger==Trigger::attack;
             if(granular!=v.granular)v.grains.hop=0;
             v.granular=granular;
@@ -312,6 +345,9 @@ struct Engine {
             v.release=z.release<0?p[Release]*.001:z.release*p[Release]/specs[Release].def;
             v.looping=z.trigger==Trigger::attack && cfg.mode!=1 && (cfg.loop||cfg.mode==2||(z.loop&&(!z.sustain||!v.released)));
         }
+        const double velocity=globalVoice?globalVoice->velocity:0.;
+        const double cut=base[0]+velocity*velocityGain[0];
+        const double texture=std::clamp(.01*p[Texture]+base[1]+velocity*velocityGain[1],0.,1.);
         double hz=p[Cutoff]*std::exp2(4*cut+(p[Character]-64)*.023+mod*2);
         double g=std::tan(tau*.5*std::clamp(hz/sr,.0001,.45)),k=1.6-.015*p[Resonance];
         double gain=cfg.mute?0:std::pow(10.,p[Master]/20.);

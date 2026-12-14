@@ -13,6 +13,7 @@ struct TestClock final:juce::AudioPlayHead {
 struct EditorTest {
     static bool sampleLab(const File& previews);
     static bool performance(const File& previews);
+    static bool modulation(const File& previews);
     static bool screenshot(Editor& editor,const File& dir,const String& name) {
         if (dir == File{}) return true;
         if (dir.createDirectory().failed()) return false;
@@ -110,6 +111,38 @@ static bool waitLoad(Plugin& p){
     }
     return false;
 }
+static bool midiModulation(){
+    auto proc=std::make_unique<Plugin>();
+    proc->prepareToPlay(48000,256);
+    auto& settings=proc->settings;
+    std::fill_n(settings.fx,FxCount,false);
+    settings.routes=1;
+    settings.route[0]={2,4,100,true};
+    proc->publish();
+    MidiBuffer midi;
+    AudioBuffer<float> audio(2,256);
+    auto output=[&]{
+        // Let the stereo filter tails settle after changing the route.
+        for(int i=0;i<8;++i)proc->processBlock(audio,midi);
+        return std::array<float,2>{audio.getMagnitude(0,0,256),audio.getMagnitude(1,0,256)};
+    };
+    auto centred=[](const auto& p){return p[0]>.001f && std::abs(p[0]-p[1])<.00001f;};
+    auto hardRight=[](const auto& p){return p[1]>.001f && p[0]<p[1]*.001f;};
+    midi.addEvent(MidiMessage::noteOn(1,60,.8f),0);
+    UI_EXPECT(centred(output()));
+    midi.addEvent(MidiMessage::controllerEvent(1,1,127),0);
+    UI_EXPECT(hardRight(output()));
+    settings.route[0].amount=-100;proc->publish();
+    const auto left=output();
+    UI_EXPECT(left[0]>.001f && left[1]<left[0]*.001f);
+    settings.route[0]={3,4,100,true};proc->publish();
+    UI_EXPECT(centred(output()));
+    midi.addEvent(MidiMessage::channelPressureChange(1,127),0);
+    UI_EXPECT(hardRight(output()));
+    settings.route[0].active=false;proc->publish();
+    UI_EXPECT(centred(output()));
+    return true;
+}
 bool EditorTest::performance(const File& previews){
     Plugin proc;proc.prepareToPlay(48000,128);
     Editor editor(proc);editor.setSize(1866,1252);
@@ -202,6 +235,7 @@ static bool stereoSpectrum() {
 }
 }
 #include "SampleLab.h"
+#include "ModulationUI.h"
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
@@ -211,6 +245,10 @@ int main(int argc,char** argv){
         return EditorTest::sampleLab(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--performance")
         return EditorTest::performance(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--modulation"){
+        CHECK(midiModulation());
+        return EditorTest::modulation(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    }
     CHECK(legacyFx());
     CHECK(stereoSpectrum());
     CHECK(EditorTest::fx(argc==3?File(String::fromUTF8(argv[2])):File{}));

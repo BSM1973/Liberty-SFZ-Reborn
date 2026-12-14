@@ -53,9 +53,13 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     scroll=jlimit(0,jmax(0,int(rows.size())-5),scroll);
  }
  void star(int i){auto a=p.library[i];if(p.favs.contains(a))p.favs.removeString(a);else p.favs.add(a);}
- void menu(StringArray list,std::function<void(int)> f){
-    PopupMenu m;int id=1;for(auto a:list)m.addItem(id++,a);
-    m.showMenuAsync(PopupMenu::Options().withTargetComponent(this),[safe=Component::SafePointer<Editor>(this),f](int n){
+ void menu(StringArray list,std::function<void(int)> f,Box anchor={},int selected=-1){
+    PopupMenu m;
+    for(int i=0;i<list.size();++i)m.addItem(i+1,list[i],true,i==selected);
+    auto options=PopupMenu::Options().withTargetComponent(this);
+    if(!anchor.isEmpty())
+        options=options.withTargetScreenArea(localAreaToGlobal(anchor.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt()));
+    m.showMenuAsync(options,[safe=Component::SafePointer<Editor>(this),f](int n){
         if(safe&&n){ScopedLock guard(safe->p.ui);f(n-1);safe->p.publish();}
     });
  }
@@ -86,7 +90,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(tab==0)knobs.insert(knobs.end(),{{Attack,487,913},{Decay,598,913},{Sustain,710,913},{Release,821,913},{Cutoff,1088,913},{Resonance,1277,913}});
     if(tab==1&&val(GranularOn)>.5f){
         for(int i=0;i<5;i++)knobs.push_back({GrainSize+i,525+197*i,891});
-    }else if(tab==1||tab==2)for(int i=0;i<4;i++)knobs.push_back({(tab==1?Start:Rate)+i,590+217*i,tab==1?890:578});
+    }else if(tab==1)for(int i=0;i<4;i++)knobs.push_back({Start+i,590+217*i,890});
+    if(tab==2)knobs.insert(knobs.end(),{{Rate,595,578},{Depth,811,578},{Phase,1028,578},{Lag,1244,578}});
     if(tab==3)knobs.insert(knobs.end(),{{Sensitivity,647,578},{Pressure,917,578},{Bend,1190,578},{Glide,598,857}});
     if (tab == 4) layoutFx();
  }
@@ -104,6 +109,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  #include "MidiPage.h"
  #include "Language.h"
  #include "FxPage.h"
+ #include "ModulationPage.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;bool big=i>=Character&&i<=Texture;
     if(std::abs(val(i)-specs[i].def)<.0001f&&i<Drive)return;
@@ -311,18 +317,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         }
         waveform(g);
     }else if(tab==2){
-        if(p.french||s.shape)badge(g,{1301,253,119,44},waves[s.shape]);
-        s.p[Phase]=val(Phase);
-        graph(g,{422,312,997,229},violet,[&](double t){return .5+s.wave(t*val(Rate)*1.2)*val(Depth)*.005;});
-        fill(g,{418,770,1009,231},back);
-        for(int i=0;i<s.routes;i++){
-            int y=775+58*i;auto a=s.route[i];
-            badge(g,{424,y,42,40},String::charToString(0x23fb),a.active);
-            badge(g,{478,y,251,40},sources[a.src]);badge(g,{775,y,251,40},targets[a.dst]);
-            fill(g,{1039,y+15,250,10},white);int len=(100+a.amount)*250/200;
-            fill(g,{1039,y+15,len,10},cyan);g.setColour(Colours::white);g.fillEllipse(1025.f+len,y+7.f,28,26);
-            text(g,{1296,y,75,40},String(a.amount)+"%",18,cyan);badge(g,{1376,y,40,40},"x");
-        }
+        drawModulation(g);
     }else if(tab==3){
         if(p.french||s.curve)badge(g,{1305,253,115,44},curves[s.curve]);
         s.p[Sensitivity]=val(Sensitivity);
@@ -408,6 +403,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
+    if(tab==2 && modulationWheel(x,y,w.deltaY)){p.publish();return;}
     if(x<378){scroll+=w.deltaY<0?1:-1;filterList();return;}
     for(auto d:knobs)if((!zoom||d.x>1450)&&std::abs(x-d.x)<47&&std::abs(y-d.y)<56){
         auto a=p.params[d.id];a->beginChangeGesture();set(d.id,a->convertFrom0to1(jlimit(0.f,1.f,a->getValue()+w.deltaY*.1f)));a->endChangeGesture();
@@ -481,16 +477,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             else menu(modes,[this](int i){s.mode=i;});
         }
     }else if(tab==2){
-        if(at(1300,251,122,49))menu(waves,[this](int i){s.shape=i;});
-        if(at(1312,710,111,45)&&s.routes<4)s.route[s.routes++]=Route{};
-        for(int i=0;i<s.routes;i++)if(at(423,774+i*58,996,43)){
-            if(x<470)s.route[i].active=!s.route[i].active;
-            else if(x<735)menu(sources,[this,i](int n){s.route[i].src=n;});
-            else if(x<1030)menu(targets,[this,i](int n){s.route[i].dst=n;});
-            else if(x<1369){drag=-10-i;mouseDrag(e);}
-            else{for(int j=i+1;j<s.routes;j++)s.route[j-1]=s.route[j];--s.routes;}
-            break;
-        }
+        modulationMouse(x,y,e.getNumberOfClicks()>1);
     }else if(tab==3){
         if(at(1303,250,122,51))menu(curves,[this](int i){s.curve=i;});
         if(at(1285,710,140,48))menu({tr("1 voix","1 voice"),tr("8 voix","8 voices"),tr("16 voix","16 voices"),tr("32 voix","32 voices"),tr("64 voix","64 voices")},[this](int i){s.voices=i?4<<i:1;});
@@ -525,7 +512,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         if(e.mods.isShiftDown())speed=editCol==4?1.f:speed*.2f;
         edit(startValue+(origin-y)*speed);
     }else if(drag==-7)midiDrag(y,e.mods.isShiftDown());
-    else if(drag<=-10){s.route[-10-drag].amount=jlimit(-100,100,int((x-1039)*.8f)-100);p.publish();}
+    else if(drag<=-10 && tab==2){
+        const int row=-10-drag;
+        if(row<s.routes){s.route[row].amount=modAmountAt(x,row);p.publish();}
+    }
  }
  void mouseUp(const MouseEvent&)override{finish();}
  void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;stop(note);drag=-1;draggingEq=false;}

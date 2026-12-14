@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.3, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.4, JUCE et C++17.
+
+## Modulation 03 — version 0.7.4
+
+Pour entendre le lissage, ouvrir **Modulation 03** avec Aurora Felt. Choisir la forme carrée du LFO et maintenir un accord. Le routage d’usine relie déjà le LFO à la coupure du filtre. Partir de 0 ms puis augmenter le lissage. Les transitions du filtre s’adoucissent. La courbe montre 1,2 seconde de modulation en régime établi, avec la fréquence, la profondeur, la phase et le lissage choisis.
+
+La matrice accepte quatre routages bipolaires. Un nouveau routage démarre à 0 %. Pour essayer la molette de modulation, choisir la molette comme source et le panoramique comme destination. À +100 %, lever la molette déplace le son vers la droite. À −100 %, le mouvement s’inverse. Un double-clic au niveau du curseur remet la quantité à zéro. Le bouton marche/arrêt permet de comparer à l’oreille tout en conservant le réglage.
+
+Le filtre et la texture sont communs aux voix d’une couche. Quand leur source est la vélocité, la dernière attaque encore tenue au clavier ou à la pédale a la priorité. Les destinations de hauteur, volume et panoramique utilisent la vélocité de chaque voix. Un ancien preset qui module la coupure ou la texture par la vélocité peut donc sonner différemment sur les accords.
 
 ## Legato et glide dans Jeu 04 — version 0.7.3
 
@@ -86,7 +94,7 @@ Le français est sélectionné à la première ouverture. Le sélecteur Françai
 | --- | --- |
 | Play | Préécoute, ADSR, filtre stéréo global LP24, LP12, HP12 ou BP12 |
 | Sample Lab | Agrandissement, début et fin en pourcentage, fondu final, transposition, lecture inversée, boucle et lecture unique. La découpe prend effet à la prochaine note |
-| Modulation | LFO, formes, phase, lissage et quatre routages bipolaires. Le dernier emplacement de voix actif pilote les destinations globales Cutoff et Texture |
+| Modulation | LFO à quatre formes, phase, lissage et quatre routages bipolaires vers le filtre, la texture, la hauteur, le volume ou le panoramique |
 | Performance | Courbe de vélocité, pression globale, plage de pitch bend, 1 à 64 voix, glide et legato monophonique |
 | FX Rack | Dix inserts stéréo réordonnables : saturation, délai ping-pong, réverbération, égaliseur 8 bandes, compresseur, chorus, phaser, flanger, shimmer et bitcrusher. Chaque insert possède ses commandes et son bypass. Le limiteur master protège le signal après le mélange des quatre couches. Les anciennes sessions gardent leur réglage des trois effets d’origine. |
 

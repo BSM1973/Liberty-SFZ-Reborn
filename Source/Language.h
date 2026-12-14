@@ -1,6 +1,6 @@
  String parameterLabel(int id) const {
     static constexpr const char* labels[]={"Niveau","Caractère","Mouvement","Espace","Texture","Attaque","Déclin","Maintien","Relâchement","Coupure","Résonance",
-        "Début","Fin","Fondu","Transposition","Fréquence","Profondeur","Phase","Retard","Sensibilité","Pression","Plage","Glissé",
+        "Début","Fin","Fondu","Transposition","Fréquence","Profondeur","Phase","Lissage","Sensibilité","Pression","Plage","Glissé",
         "Saturation","Couleur","Mix saturation","Temps","Réinjection","Mix délai","Taille","Amortissement","Mix réverb.",
         "Granulaire","Gel","Taille du grain","Durée","Hauteur","Position aléatoire","Largeur stéréo",
         "Gain EQ 1","Gain EQ 2","Gain EQ 3","Gain EQ 4","Gain EQ 5","Gain EQ 6","Gain EQ 7","Gain EQ 8",
@@ -47,7 +47,6 @@
         if(!zoom&&tab==1)title({450,750,510,38},tr("ÉDITION DE L’ÉCHANTILLON",""));
     }else if(tab==2){
         title({453,257,391,37},"OSCILLATEUR LFO");title({453,714,391,37},"MATRICE DE MODULATION");
-        badge(g,{1313,712,108,41},"+ Lien");
     }else if(tab==3){
         title({453,257,435,37},tr("RÉPONSE À LA VÉLOCITÉ",""));title({453,714,391,37},"GESTION DES VOIX");
     }

@@ -51,3 +51,9 @@ jobs:
           name: Liberty-SFZ-Reborn-Performance
           path: build/previews/performance/*.png
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-Modulation
+          path: build/previews/modulation/*.png
+          if-no-files-found: error
