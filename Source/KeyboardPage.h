@@ -31,8 +31,15 @@ void releaseKey(int& noteToRelease,int channel){
     if(noteToRelease>=0)p.keys.noteOff(channel,noteToRelease,0);
     noteToRelease=-1;
 }
-void stopPreview(){releaseKey(preview,previewChannel);}
+void stopPreview(){
+    releaseKey(preview,previewChannel);
+    if(sourceToken!=0){
+        p.stopSourceAudition(sourceToken);
+        sourceToken=0;
+    }
+}
 void syncPreview(){
+    if(sourceToken!=0 && !p.sourceAuditionRunning(sourceToken))sourceToken=0;
     if(preview<0)return;
     if(auditionBankRevision!=p.waveformRevision){stopPreview();return;}
     const auto afterBlock=p.inputMonitor.previewSnapshot();

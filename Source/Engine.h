@@ -160,8 +160,7 @@ struct Engine {
  }
  FrameRange trimmedRange(const Region& z)const{
     const auto range=z.sourceRange(bank.samples[z.sample].size());
-    return {range.first+int(double(range.length())*cfg.p[Start]/100.),
-            range.first+int(double(range.length())*cfg.p[End]/100.)};
+    return range.trimmed(cfg.p[Start],cfg.p[End]);
  }
  struct Phrase {
     std::uint64_t event=0;

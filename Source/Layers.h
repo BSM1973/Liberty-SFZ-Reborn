@@ -1,5 +1,5 @@
 #pragma once
-#include "Engine.h"
+#include "RegionSourcePlayer.h"
 namespace reborn {
 struct Layer {
     int lo=0,hi=127;
@@ -68,13 +68,16 @@ class Layers {
 public:
     std::array<Engine,4> part;
     Mix mix;
+    RegionSourcePlayer source;
     void prepare(double rate){
+        source.reset();
         limiter.prepare(rate);
         for(auto& e:part)e.prepare(rate);
         smoothing=float(1-std::exp(-1/(.005*rate)));
         rampFrames=std::max(1,int(std::lround(.005*rate)));
         fresh=true;
     }
+    // MIDI transport resync also calls reset; the dry monitor runs independently.
     void reset(){limiter.reset();for(auto& e:part)e.reset();}
     void update(const Settings& global,bool offline){
         limiter.update(global);
@@ -121,10 +124,16 @@ public:
                     }
                 }
             }
+            const bool monitorSource=source.active();
+            if(monitorSource)source.render(part[0],scratch[0],scratch[1],count);
             for (int j = 0; j < count; ++j) {
                 const auto trim=masterGain.advance();
                 l[j] = std::tanh(l[j]*trim);
                 r[j] = std::tanh(r[j]*trim);
+                if(monitorSource){
+                    l[j]+=scratch[0][j]*trim;
+                    r[j]+=scratch[1][j]*trim;
+                }
                 limiter.process(l[j],r[j]);
                 const auto speaker=speakerGain.advance();
                 l[j]*=speaker;

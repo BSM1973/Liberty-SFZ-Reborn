@@ -3,8 +3,11 @@ int transportY()const{return zoom?958:663;}
 Box previewButton()const{return {421,transportY(),173,40};}
 Box loopButton()const{return {604,transportY(),42,40};}
 Box reverseButton()const{return {656,transportY(),42,40};}
-Box granularButton()const{return {715,transportY(),184,40};}
-Box freezeButton()const{return {910,transportY(),157,40};}
+Box granularButton()const{return {715,transportY(),139,40};}
+Box freezeButton()const{return {863,transportY(),90,40};}
+
+Box midiModeButton()const{return {965,transportY(),66,40};}
+Box sourceModeButton()const{return {1033,transportY(),82,40};}
 
 // The top row of the graph stays above the draggable sample bounds.
 Box previousRegionButton()const{return {waveBox().getX()+126,waveBox().getY()+4,36,28};}
@@ -100,8 +103,24 @@ void transportIcon(Graphics& g,Box b,bool loop,bool active){
 
 void drawSampleTransport(Graphics& g,int shownRegion,int soundingRegion=-1){
     drawRegionNavigation(g,shownRegion);
-    const auto choice=auditionChoice(shownRegion);
-    const bool playing=preview>=0,available=playing||choice.playable();
+    const bool playing=preview>=0 || sourceToken!=0;
+    bool available=false;
+    String hint;
+    if(sourceMode){
+        const auto& bank=p.engine.bank;
+        const int index=playing && soundingRegion>=0?soundingRegion:shownRegion;
+        const auto& region=bank.zones[size_t(index)];
+        const auto& sample=bank.samples[size_t(region.sample)];
+        const bool prepared=p.ioStatus.read().prepared;
+        available=playing || (prepared && sourceRangeAvailable(index));
+        if(!prepared)hint=tr("Moteur au repos","Engine idle");
+        else if(!available)hint=tr("Plage de lecture vide","Empty playback range");
+        else hint=tr("Source directe","Dry source")+" · "+String(sample.rate*.001,1)+" kHz";
+    }else{
+        const auto choice=auditionChoice(shownRegion);
+        available=playing || choice.playable();
+        hint=auditionHint(choice);
+    }
     const auto b=previewButton();
     const auto ink=available?cyan:Colour(0xff93a2b7);
     badge(g,b,"",available);
@@ -121,6 +140,8 @@ void drawSampleTransport(Graphics& g,int shownRegion,int soundingRegion=-1){
         badge(g,granularButton(),tr("Granulaire","Granular"),granular);
         badge(g,freezeButton(),tr("Gel","Freeze"),granular && s.mode!=1 && val(GrainFreeze)>.5f);
     }
+    badge(g,midiModeButton(),"MIDI",!sourceMode);
+    badge(g,sourceModeButton(),"Source",sourceMode);
     if(zoom){
         const Box icon(1382,264,31,31);
         fill(g,icon,Colour(0xff19212e));
@@ -132,16 +153,16 @@ void drawSampleTransport(Graphics& g,int shownRegion,int soundingRegion=-1){
             g.drawLine(corner.x,corner.y,corner.x,corner.y+5*dy,1.6f);
         }
     }
-    const Box info(1082,transportY()-4,340,50);
+    const Box info(1123,transportY()-4,299,50);
     fill(g,info,back);
     const auto count=String(shownRegion+1)+" / "+String(int(p.engine.bank.zones.size()));
     const auto source=p.selected<5?tr("DÉMO","DEMO"):String("SFZ");
     g.setColour(white);g.setFont(Font(FontOptions(16.f,Font::bold)));
-    const bool differentVoice=playing && !regionFollow() && soundingRegion>=0 && soundingRegion!=shownRegion;
+    const bool differentVoice=playing && (sourceMode || !regionFollow()) && soundingRegion>=0 && soundingRegion!=shownRegion;
     const auto detail=differentVoice?tr("EN LECTURE ","PLAYING ")+String(soundingRegion+1):source;
     g.drawFittedText(tr("RÉGION ","REGION ")+count+"   ·   "+detail,info.withHeight(24),Justification::centredRight,1,.85f);
     g.setColour(available?cyan:Colour(0xffbac9da));
-    g.drawFittedText(auditionHint(choice),info.withTrimmedTop(24),Justification::centredRight,1,.85f);
+    g.drawFittedText(hint,info.withTrimmedTop(24),Justification::centredRight,1,.85f);
 }
 
 bool sampleTransportMouse(int x,int y){
@@ -157,8 +178,11 @@ bool sampleTransportMouse(int x,int y){
     if(regionFinderAnchor().contains(x,y)){
         openRegionFinder();return true;
     }
+    if(midiModeButton().contains(x,y) || sourceModeButton().contains(x,y)){
+        setSourceMode(sourceModeButton().contains(x,y));return true;
+    }
     if(previewButton().contains(x,y)){
-        if(preview>=0)stopPreview();else startAudition();
+        if(preview>=0 || sourceToken!=0)stopPreview();else startAudition();
     }else if(loopButton().contains(x,y) || reverseButton().contains(x,y)){
         if(loopButton().contains(x,y))s.loop=!s.loop;
         else s.reverse=!s.reverse;

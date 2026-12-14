@@ -24,6 +24,10 @@ enum class Trigger { attack, keyUp, release };
 struct FrameRange {
     int first, limit;
     int length() const { return limit-first; }
+    FrameRange trimmed(float startPercent,float endPercent) const {
+        return {first+int(double(length())*startPercent/100.),
+                first+int(double(length())*endPercent/100.)};
+    }
     float proportion(double frame) const {
         return length() > 0 ? float(std::clamp((frame-first)/length(),0.,1.)) : 0.f;
     }

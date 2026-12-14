@@ -69,6 +69,52 @@ public:
  std::atomic<int> currentSwitch{-1},zone{0},generation{0};
  static_assert(sizeof(KeyVelocity)==4 && std::atomic<KeyVelocity>::is_always_lock_free);
  std::atomic<KeyVelocity> performanceKey{KeyVelocity{}};
+ // The high half identifies the request; the low half identifies its SFZ region.
+ // Publish both together so a replaced request cannot start the wrong source.
+ using SourceToken=std::uint64_t;
+ static constexpr SourceToken sourceUnavailable=UINT64_MAX;
+ static_assert(std::atomic<SourceToken>::is_always_lock_free);
+ std::atomic<SourceToken> requestedSource{sourceUnavailable};
+ std::uint32_t sourceSerial=0; // Guarded by ui. Zero is reserved for idle.
+ SourceToken renderingSource=0; // Callback/lifecycle thread only.
+
+ SourceToken startSourceAudition(int region){
+    ScopedLock lock(ui);
+    if(!isPositiveAndBelow(region,int(engine.bank.zones.size())))return 0;
+    if(++sourceSerial==0)++sourceSerial;
+    const auto request=(SourceToken(sourceSerial)<<32)|std::uint32_t(region);
+    auto previous=requestedSource.load();
+    while(previous!=sourceUnavailable){
+        if(requestedSource.compare_exchange_weak(previous,request))return request;
+    }
+    return 0;
+ }
+ bool sourceAuditionRunning(SourceToken token)const{
+    return token!=0 && token!=sourceUnavailable && requestedSource.load()==token;
+ }
+ void stopSourceAudition(SourceToken token){
+    if(token!=0 && token!=sourceUnavailable)requestedSource.compare_exchange_strong(token,0);
+ }
+ void resetSourceAudition(){
+    // A bank can also be loaded before the audio device has been opened.
+    if(requestedSource.load()!=sourceUnavailable)requestedSource.store(0);
+    rack.source.reset();
+    renderingSource=0;
+ }
+ void consumeSourceRequest(){
+    const auto request=requestedSource.load();
+    if(request==sourceUnavailable || request==renderingSource)return;
+    renderingSource=request;
+    if(request==0)rack.source.stop();
+    else if(!rack.source.start(engine,int(std::uint32_t(request)))){
+        rack.source.reset();
+        stopSourceAudition(request);
+        renderingSource=0;
+    }
+ }
+ struct SourceCursor {SourceToken token=0;int region=-1;float position=0;};
+ std::atomic<SourceToken> publishedSource{0};
+ std::atomic<float> publishedSourcePosition{0};
  struct Grain {float pos=0,pan=0,power=0;};
  struct Playhead {
     int region=-1;
@@ -104,6 +150,15 @@ public:
     if(revision!=playheadRevision.load(std::memory_order_relaxed))return {};
     return frame;
  }
+ SourceCursor readSourceCursor()const{
+    const auto revision=playheadRevision.load(std::memory_order_acquire);
+    if(revision&1u)return {};
+    const auto token=publishedSource.load(std::memory_order_relaxed);
+    const auto pos=publishedSourcePosition.load(std::memory_order_relaxed);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if(revision!=playheadRevision.load(std::memory_order_relaxed) || !sourceAuditionRunning(token))return {};
+    return {token,int(std::uint32_t(token)),pos};
+ }
  void publishPlayhead(){
     // Lifecycle changes and audio callbacks serialize writes under the host's
     // callback lock. Publish region, cursor and grain positions as one frame.
@@ -128,6 +183,12 @@ public:
             marker.power.store(float(g.weight*v.env),std::memory_order_relaxed);
         }
     }
+    if(renderingSource!=0 && !rack.source.active()){
+        stopSourceAudition(renderingSource); // Natural end must not cancel a newer request.
+        renderingSource=0;
+    }
+    publishedSource.store(renderingSource,std::memory_order_relaxed);
+    publishedSourcePosition.store(renderingSource?rack.source.position():0.f,std::memory_order_relaxed);
     zone.store(selected,std::memory_order_relaxed);
     position.store(latest?range.proportion(latest->pos):0.f,std::memory_order_relaxed);
     liveRegion.store(latest?selected:-1,std::memory_order_relaxed);
@@ -264,6 +325,7 @@ public:
     ScopedTryLock audio(getCallbackLock());
     if(!audio.isLocked())return false;
     const bool newPrimary=paths[0]!=wanted[0];
+    if(newPrimary || recall)resetSourceAudition();
     for(int i=0;i<4;i++)if(paths[i]!=wanted[i]){
         std::swap(rack.part[i].bank,banks[i]);
         if(!recall){rack.part[i].reset();rack.part[i].pedal(inputMonitor.pedalDown());}
@@ -355,10 +417,16 @@ public:
     player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
     keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
+    resetSourceAudition();
+    requestedSource.store(0);
     ioStatus.prepare(fs);
     publishPlayhead();
  }
- void releaseResources()override{ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();publishPlayhead();}
+ void releaseResources()override{
+    requestedSource.store(sourceUnavailable);resetSourceAudition();
+    ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();
+    inputMonitor.clear();inputMonitor.publishPreview();publishPlayhead();
+ }
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
         for(auto& e:rack.part)e.pedal(inputMonitor.pedalDown());
@@ -369,7 +437,7 @@ public:
     }else if(m.isNoteOff()){
         if(inputMonitor.release(owner,m.getNoteNumber()))player.up(rack,m.getNoteNumber());
     }else if(m.isAllSoundOff()){
-        player.clear();rack.reset();inputMonitor.clear();
+        resetSourceAudition();player.clear();rack.reset();inputMonitor.clear();
     }else if(m.isAllNotesOff()){
         for(int note=0;note<128;++note)if(inputMonitor.release(owner,note))player.up(rack,note);
     }else if(m.isControllerOfType(64)){
@@ -412,8 +480,9 @@ public:
         transport=positionInfo->getIsPlaying();
     }
     hostTempo.store(std::isfinite(bpm)&&bpm>0?roundToInt(jmin(999.,bpm)*10.):0);
-    if(panic.exchange(false)){player.clear();rack.reset();keys.reset();inputMonitor.clear();}
+    if(panic.exchange(false)){resetSourceAudition();player.clear();rack.reset();keys.reset();inputMonitor.clear();}
     if(player.begin(rack,engine.sr,bpm,transport,ppq))inputMonitor.clear();
+    consumeSourceRequest();
     int pos=0,n=out.getNumSamples();
     panelMidi.clear();
     if(n>0)keys.processNextMidiBuffer(panelMidi,0,n,true);

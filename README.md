@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.12, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.13, JUCE et C++17.
+
+## Écouter une prise précise — version 0.7.13
+
+Charger **Examples/Alternance.sfz**, sélectionner **Bright.wav** avec la flèche droite, choisir **Source**, puis lancer **Préécoute**. L’instrument lit immédiatement cette deuxième prise. Revenir sur **MIDI** et relancer la préécoute joue **Soft.wav**, puis **Bright.wav** à la frappe suivante. L’écoute de la source laisse intacte la position de l’alternance.
+
+Les boutons **MIDI** et **Source** se trouvent sous la forme d’onde dans **Lecture** et **Échantillon**, y compris en vue agrandie. MIDI est le mode initial et emprunte le même trajet que le clavier. Source lit un seul échantillon de la région affichée à sa hauteur enregistrée et conserve sa stéréo. Il permet aussi d’écouter directement un échantillon de relâchement ou une région soumise à une articulation.
+
+En mode Source, les bornes `offset` et `end` du SFZ et les poignées de découpe délimitent l’extrait à la prochaine préécoute. Les boutons de lecture inversée et de boucle agissent pendant l’écoute. La boucle répète cet extrait. Le réglage de gain, la sourdine et le limiteur master s’appliquent à la sortie. Le signal direct contourne les effets d’instrument et le mixage des couches. Arrêter la préécoute laisse les notes MIDI tenues continuer.
 
 ## Parcourir les régions SFZ — version 0.7.12
 

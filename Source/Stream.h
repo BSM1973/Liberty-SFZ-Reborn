@@ -14,6 +14,7 @@ namespace reborn {
 class StreamCache {
 public:
     static constexpr int page=8192;
+    static constexpr int auditionLane=128; // Following the two groups of 64 synthesis heads.
     using Decode=std::function<bool(int,int,float*,float*)>;
     std::atomic<unsigned> misses{0},errors{0};
 private:
@@ -24,7 +25,7 @@ private:
         bool good=false;
         float l[page+1],r[page+1];
     };
-    std::vector<Slot> slots{128*3};
+    std::vector<Slot> slots{(auditionLane+1)*3};
     std::atomic<bool> stop{false};
     Decode decode;
     std::thread worker;

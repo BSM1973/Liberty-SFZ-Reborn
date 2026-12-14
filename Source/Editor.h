@@ -261,7 +261,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             }
             if(p.french||s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
         }
-        const auto frame=p.readPlayhead();
+        const auto frame=auditionPlayhead();
         waveform(g,shownRegion,frame);
         drawSampleTransport(g,shownRegion,frame.region);
     }else if(tab==2){
