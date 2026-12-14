@@ -32,9 +32,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(i==End)v=jmax(v,val(Start)+1);
     p.params[i]->setValueNotifyingHost(p.params[i]->convertTo0to1(v));
  }
+ std::uint32_t previewReset=0;
  bool wasFrench=false;
  void timerCallback()override{
-    ScopedLock guard(p.ui);
+    ScopedLock guard(p.ui);syncPreview();
     if(wasFrench!=p.french){words();wasFrench=p.french;}
     if(tab==4 && fxSelected>=0) spectrum.update(p.outputTap, juce::Time::getMillisecondCounterHiRes());
     repaint();
@@ -298,43 +299,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         drawFx(g);
     }
  }
- Box keyBox(int n)const{
-    static constexpr int index[]={0,1,1,2,2,3,4,4,5,5,6,6};
-    int x=206+int((n/12*7+index[n%12])*68.55);
-    return MidiMessage::isMidiNoteBlack(n)?Box(x-20,1083,39,68):Box(x,1083,65,108);
- }
- int hit(int x,int y){
-    if(!Box(206,1083,1440,108).contains(x,y))return -1;
-    for(int n=0;n<36;++n)
-        if(MidiMessage::isMidiNoteBlack(n)&&keyBox(n).contains(x,y))return (oct+1)*12+n;
-    static constexpr int whites[]={0,2,4,5,7,9,11};
-    const int whiteKey=(x-206)*21/1440;
-    return (oct+1+whiteKey/7)*12+whites[whiteKey%7];
- }
- void stop(int& k){if(k>=0)p.keys.noteOff(1,k,0);k=-1;}
- void keyboard(Graphics& g){
-    for(int i=0;i<36;i++){
-        int n=(oct+1)*12+i;
-        auto b=keyBox(i);
-        if(oct!=2&&i%12==0){
-            auto label=b.withTrimmedTop(74).withHeight(23).reduced(10,0);
-            fill(g,label,Colour(0xffd5deeb));text(g,label,"C"+String(n/12-1),17,back);
-        }
-        if(p.engine.bank.switches[n])fill(g,{b.getX()+4,b.getY()+3,b.getWidth()-8,9},p.currentSwitch.load()==n?cyan:violet);
-        if(p.keys.isNoteOnForChannels(65535,n)){
-            g.setColour(cyan.withAlpha(.64f));g.fillRoundedRectangle(b.toFloat(),5);
-        }
-    }
-    if(oct!=2){fill(g,{1723,1134,29,34},back);text(g,{1723,1134,29,34},String(oct),21,white);}
-    for(int i=0;i<2;i++){
-        int x=i?142:66;float v=i?p.wheel.load():.5f+.5f*p.pitch.load();
-        if(v!=(i?0.f:.5f)){
-            fill(g,{x,1096,22,62},Colour(0xff233549));fill(g,{x,1147-int(50*v),22,10},cyan);
-        }
-    }
- }
+ #include "KeyboardPage.h"
  void paint(Graphics& g)override{
-    ScopedLock guard(p.ui);g.fillAll(back);g.addTransform(AffineTransform::scale(scale()));
+    ScopedLock guard(p.ui);syncPreview();g.fillAll(back);g.addTransform(AffineTransform::scale(scale()));
     g.drawImageAt(pages[tab>=5?0:tab],0,0);
     badge(g,{1388,47,184,43},"MIDI   /   AUDIO",true);
     fill(g,{45,1213,1350,33},Colour(0xff0d111a));
@@ -372,7 +339,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
  }
  void mouseDown(const MouseEvent& e)override{
-    ScopedLock guard(p.ui);
+    ScopedLock guard(p.ui);syncPreview();
     int x=int(e.x/scale()),y=int(e.y/scale());
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     layout();filterList();
@@ -388,9 +355,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(at(1610,32,49,72))s.mute=!s.mute;
     if(at(1770,509,44,44))for(int i=Character;i<=Texture;i++){p.params[i]->beginChangeGesture();set(i,specs[i].def);p.params[i]->endChangeGesture();}
     if(libraryMouse(x,y))return;
-    if(at(1686,1133,106,38))oct=jlimit(-1,6,oct+(x<1723?-1:x>1754?1:0));
-    if(at(44,1082,142,111)){drag=x<115?-2:-3;mouseDrag(e);return;}
-    if(at(206,1083,1440,108)){drag=-4;mouseDrag(e);return;}
+    if(at(1686,1133,106,38)){oct=jlimit(-1,7,oct+(x<1723?-1:x>1754?1:0));repaint();return;}
+    if(at(44,1083,66,108)){drag=-2;mouseDrag(e);return;}
+    if(at(120,1083,66,108)){drag=-3;mouseDrag(e);return;}
+    if(pianoBounds().contains(x,y)){drag=-4;mouseDrag(e);return;}
     if(tab<=1&&at(1376,258,44,45)){zoom=!zoom;return;}
     if(tab<=1&&waveBox().withTrimmedTop(32).contains(x,y)){
         drag=std::abs(x-waveX(val(Start)*.01))<std::abs(x-waveX(val(End)*.01))?Start:End;
@@ -415,8 +383,14 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     if(tab<=1){
         if(at(421,662,175,43)){
-            if(preview>=0)stop(preview);
-            else{auto& z=p.engine.bank.zones[size_t(jlimit(0,int(p.engine.bank.zones.size())-1,p.zone.load()))];preview=jlimit(0,127,jlimit(jmin(z.lo,z.hi),jmax(z.lo,z.hi),60));p.keys.noteOn(1,preview,.8f);}
+            if(preview>=0)stopPreview();
+            else{
+                const auto& zones=p.engine.bank.zones;
+                const auto& region=zones[size_t(jlimit(0,int(zones.size())-1,p.zone.load()))];
+                previewReset=p.inputMonitor.previewSnapshot().revision;
+                preview=jlimit(0,127,jlimit(jmin(region.lo,region.hi),jmax(region.lo,region.hi),60));
+                p.keys.noteOn(previewChannel,preview,.8f);
+            }
         }
         if(at(603,661,45,44))s.loop=!s.loop;
         if(at(655,661,44,44))s.reverse=!s.reverse;
@@ -446,11 +420,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         const int n=hit(int(x),int(y));if(n==note)return;
         const float velocity=jlimit(.12f,1.f,(y-1060)/125);
         if(s.legato && n>=0 && note>=0){
-            p.keys.noteOn(1,n,velocity);
-            p.keys.noteOff(1,note,0);
+            p.keys.noteOn(mouseChannel,n,velocity);
+            p.keys.noteOff(mouseChannel,note,0);
         }else{
-            stop(note);
-            if(n>=0)p.keys.noteOn(1,n,velocity);
+            releaseKey(note,mouseChannel);
+            if(n>=0)p.keys.noteOn(mouseChannel,n,velocity);
         }
         note=n;
     }else if(drag==-5)pad(x,y);
@@ -465,7 +439,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
  }
  void mouseUp(const MouseEvent&)override{finish();}
- void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;stop(note);drag=-1;draggingEq=false;}
+ void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;releaseKey(note,mouseChannel);drag=-1;draggingEq=false;}
  void resized()override{
     auto k=scale();search.setBounds(Box(86,326,264,44).toFloat().transformedBy(AffineTransform::scale(k)).toNearestInt());search.setFont(Font(FontOptions(21*k)));
  }
@@ -482,5 +456,5 @@ public:
     setResizable(true,true);setResizeLimits(746,501,2239,1502);getConstrainer()->setFixedAspectRatio(1866./1252.);
     setSize(1120,751);startTimerHz(24);
  }
- ~Editor()override{stopTimer();finish();stop(preview);}
+ ~Editor()override{stopTimer();finish();stopPreview();}
 };

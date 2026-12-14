@@ -69,3 +69,9 @@ jobs:
           name: Liberty-SFZ-Reborn-Library
           path: build/previews/library/*.png
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-Keyboard
+          path: build/previews/keyboard/*.png
+          if-no-files-found: error

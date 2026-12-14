@@ -149,18 +149,20 @@ public:
         std::fill_n(refs,128,0);std::fill_n(sounding,128,false);
         heldCount=0;gateOpen=running=false;current=-1;
     }
-    template<class Sink> void begin(Sink& sink,double rate,double hostBpm,bool transport,double ppq){
+    template<class Sink> bool begin(Sink& sink,double rate,double hostBpm,bool transport,double ppq){
+        bool reset=false;
         const bool synced=cfg.sync&&std::isfinite(hostBpm)&&hostBpm>0;
         const double tempo=synced?std::clamp(hostBpm,1.,999.):cfg.bpm;
         const bool lock=synced&&transport&&std::isfinite(ppq)&&std::abs(ppq)<1e10;
         if(cfg.mode!=previousMode|| (previousMode!=0 && ((playing&&!transport)||(aligned&&lock&&std::abs(ppq-beat)>.02)))){
-            if(running||heldCount||playing){sink.reset();clear();}
+            if(running||heldCount||playing){sink.reset();clear();reset=true;}
         }
         if(lock)beat=ppq;
         perSample=tempo/(60.*rate);
         bool rephase=aligned!=lock||cfg.division!=previousDivision;
         aligned=lock;playing=transport;previousMode=cfg.mode;previousDivision=cfg.division;
         if(running&&rephase){close(sink);start();}
+        return reset;
     }
     template<class Sink> void down(Sink& sink,int n,float v){
         if(n<0||n>127)return;

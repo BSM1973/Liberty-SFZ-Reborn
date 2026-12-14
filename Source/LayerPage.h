@@ -9,7 +9,7 @@
     return p.label(p.library.indexOf(path));
  }
  void assignSound(String path){
-    stop(preview);
+    stopPreview();
     p.load(path,tab==5?target:0);
  }
  void presetFile(bool save){
@@ -31,7 +31,7 @@
             proc.writeState(block,true);
             proc.status=file.replaceWithData(block.getData(),block.getSize())?safe->tr("Preset enregistré","Preset saved"):safe->tr("Échec de l’écriture","Write failed");
         }else if(file.getSize()>0&&file.getSize()<4000000&&file.loadFileAsData(block)){
-            safe->stop(safe->preview);proc.readState(block.getData(),int(block.getSize()),true);
+            safe->stopPreview();proc.readState(block.getData(),int(block.getSize()),true);
         }else proc.status=safe->tr("Preset illisible","Cannot read preset");
     });
  }
@@ -118,7 +118,7 @@
             for(int j=0;j<paths.size();++j)
                 list.add(j<names.size()?p.label(j):p.label(j)+"  /  "+librarySubtitle(j));
             menu(list,[this,i,paths](int j){
-                if(p.library.contains(paths[j])){stop(preview);p.load(paths[j],i);}
+                if(p.library.contains(paths[j])){stopPreview();p.load(paths[j],i);}
             },{483,top,259,48},paths.indexOf(p.paths[i]));
         }else if(at(1272,top,42,48))ch.mute=!ch.mute;
         else if(at(1321,top,42,48))ch.solo=!ch.solo;

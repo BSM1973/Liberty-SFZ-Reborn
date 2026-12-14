@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.6, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.7, JUCE et C++17.
+
+## Clavier MIDI de la façade — version 0.7.7
+
+Une touche cyan indique une note enfoncée. Sous la pédale de sustain, elle devient violette quand on relâche la touche et s’éteint au lever de la pédale. Le clavier montre les notes reçues avant la génération des accords, des pas d’arpège et des séparations de couches. Le sélecteur d’octave permet de jouer de MIDI 0 à 127. À l’extrémité haute, les touches qui dépassent 127 sont grisées.
+
+Les seize canaux MIDI, le clavier à la souris et la préécoute peuvent tenir une même note. La première pression déclenche le son et le dernier relâchement libère la note. Une nouvelle attaque sur le même canal conserve le redéclenchement. La pédale CC64 est commune aux quatre couches. Si deux contrôleurs la maintiennent, le dernier à la relever libère les notes soutenues.
+
+CC123 relâche les touches du canal qui l’envoie et respecte la pédale. CC120 et le bouton de panique coupent le son de tout l’instrument.
 
 ## Bibliothèque SFZ et rappel de session — version 0.7.6
 

@@ -94,7 +94,7 @@ void importReferences(const StringArray& files,int layer) {
     filterList();
     const int index=p.library.indexOf(first);
     scroll=jlimit(0,jmax(0,int(rows.size())-5),index);
-    stop(preview);p.load(first,layer);repaint();
+    stopPreview();p.load(first,layer);repaint();
 }
 
 void stepLibrary(int direction) {

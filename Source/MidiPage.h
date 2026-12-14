@@ -75,7 +75,7 @@
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     auto begin=[&](int id,int value){midiField=id;drag=-7;origin=float(y);startValue=float(value);};
     for(int i=0;i<3;i++)if(at(733+174*i,256,164,45))m.mode=i;
-    if(at(1264,256,148,45)){stop(preview);p.panic=true;}
+    if(at(1264,256,148,45)){stopPreview();p.panic=true;}
     if(at(427,951,205,40)||at(643,951,210,40)){canUndo=false;presetFile(x>640);return;}
     if(at(1252,424,155,43)||at(1000,495,199,42)){
         previousPattern=m;canUndo=true;

@@ -3,6 +3,7 @@
 #include "BinaryData.h"
 #include "Layers.h"
 #include "MidiTools.h"
+#include "InputMonitor.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
 #include "WaveformPreview.h"
@@ -40,7 +41,9 @@ public:
     float xy[2]{.5f,.5f};
     std::optional<Catalogue> catalogue; // Only a host session owns the library and language.
  };
- MidiKeyboardState keys;
+ MidiKeyboardState keys; // Input queue for the on-screen keyboard and preview only.
+ MidiBuffer panelMidi;
+ InputMonitor inputMonitor;
  StringArray library=names,favs;
  int selected=0;
  std::uint64_t waveformRevision=0,libraryRevision=0;
@@ -179,10 +182,10 @@ public:
     const bool newPrimary=paths[0]!=wanted[0];
     for(int i=0;i<4;i++)if(paths[i]!=wanted[i]){
         std::swap(rack.part[i].bank,banks[i]);
-        if(!recall)rack.part[i].reset();
+        if(!recall){rack.part[i].reset();rack.part[i].pedal(inputMonitor.pedalDown());}
     }
     if(recall){
-        player.clear();rack.reset();
+        player.clear();rack.reset();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();
         if(recall->catalogue){
             auto& catalogue=*recall->catalogue;
             if(library!=catalogue.files){std::swap(library,catalogue.files);++libraryRevision;}
@@ -265,10 +268,40 @@ public:
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void prepareToPlay(double fs,int)override{
     player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);
+    keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
     performanceKey.store(KeyVelocity{});
  }
- void releaseResources()override{rack.reset();player.clear();performanceKey.store(KeyVelocity{});}
+ void releaseResources()override{rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();performanceKey.store(KeyVelocity{});}
+ void inputPedal(int channel,bool down){
+    if(inputMonitor.setPedal(channel,down))
+        for(auto& e:rack.part)e.pedal(inputMonitor.pedalDown());
+ }
+ void dispatchInput(const MidiMessage& m,int owner){
+    if(m.isNoteOn()){
+        if(inputMonitor.press(owner,m.getNoteNumber()))player.down(rack,m.getNoteNumber(),m.getFloatVelocity());
+    }else if(m.isNoteOff()){
+        if(inputMonitor.release(owner,m.getNoteNumber()))player.up(rack,m.getNoteNumber());
+    }else if(m.isAllSoundOff()){
+        player.clear();rack.reset();inputMonitor.clear();
+    }else if(m.isAllNotesOff()){
+        for(int note=0;note<128;++note)if(inputMonitor.release(owner,note))player.up(rack,note);
+    }else if(m.isControllerOfType(64)){
+        inputPedal(owner,m.getControllerValue()>=64);
+    }else if(m.isControllerOfType(121)){
+        inputPedal(owner,false);pitch=0;wheel=0;
+        for(auto& e:rack.part){e.bend=0;e.mod=0;e.pressure=0;}
+    }else if(m.isPitchWheel()){
+        const auto bend=(m.getPitchWheelValue()-8192)/8192.;
+        pitch=float(bend);for(auto& e:rack.part)e.bend=bend;
+    }else if(m.isControllerOfType(1)){
+        const auto amount=m.getControllerValue()/127.;
+        wheel=float(amount);for(auto& e:rack.part)e.mod=amount;
+    }else if(m.isChannelPressure()||m.isAftertouch()){
+        const auto amount=(m.isChannelPressure()?m.getChannelPressureValue():m.getAfterTouchValue())/127.;
+        for(auto& e:rack.part)e.pressure=amount;
+    }
+ }
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
     {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked()){audioSettings=published;rack.mix=publishedMix;player.cfg=publishedPattern;}}
@@ -284,10 +317,11 @@ public:
         transport=positionInfo->getIsPlaying();
     }
     hostTempo.store(std::isfinite(bpm)&&bpm>0?roundToInt(jmin(999.,bpm)*10.):0);
-    if(panic.exchange(false)){player.clear();rack.reset();}
-    player.begin(rack,engine.sr,bpm,transport,ppq);
+    if(panic.exchange(false)){player.clear();rack.reset();keys.reset();inputMonitor.clear();}
+    if(player.begin(rack,engine.sr,bpm,transport,ppq))inputMonitor.clear();
     int pos=0,n=out.getNumSamples();
-    keys.processNextMidiBuffer(midi,0,n,true);
+    panelMidi.clear();
+    if(n>0)keys.processNextMidiBuffer(panelMidi,0,n,true);
     auto render=[&](int stop){
         stop=jlimit(pos,n,stop);
         player.advance(rack,stop-pos,[&](int size){
@@ -295,20 +329,25 @@ public:
             pos+=size;
         });
     };
+    // At equal timestamps, keep the host events first as JUCE did when injecting
+    // GUI events into the host buffer. Separate iterators preserve their origin.
+    auto panel=panelMidi.begin();
+    const auto panelEnd=panelMidi.end();
+    auto playPanel=[&]{
+        const auto ev=*panel; ++panel;
+        render(ev.samplePosition);
+        const auto m=ev.getMessage();
+        dispatchInput(m,m.getChannel()==2?17:16);
+    };
     for(auto ev:midi){
-        render(ev.samplePosition);auto m=ev.getMessage();
-        if(m.isNoteOn())player.down(rack,m.getNoteNumber(),m.getFloatVelocity());
-        else if(m.isNoteOff())player.up(rack,m.getNoteNumber());
-        else if(m.isAllNotesOff()||m.isAllSoundOff()){player.clear();rack.reset();}
-        else for(auto& e:rack.part){
-            if(m.isPitchWheel()){e.bend=(m.getPitchWheelValue()-8192)/8192.;pitch=float(e.bend);}
-            else if(m.isControllerOfType(1)){e.mod=m.getControllerValue()/127.;wheel=float(e.mod);}
-            else if(m.isControllerOfType(64))e.pedal(m.getControllerValue()>=64);
-            else if(m.isChannelPressure())e.pressure=m.getChannelPressureValue()/127.;
-            else if(m.isAftertouch())e.pressure=m.getAfterTouchValue()/127.;
-        }
+        while(panel!=panelEnd && (*panel).samplePosition<ev.samplePosition)playPanel();
+        if(ev.numBytes>3 || ev.numBytes==0 || ev.data[0]>=0xf0)continue;
+        render(ev.samplePosition);
+        const auto m=ev.getMessage();
+        dispatchInput(m,m.getChannel()-1);
     }
-    render(n);
+    while(panel!=panelEnd)playPanel();
+    render(n);inputMonitor.publishPreview();
     if (n > 0) outputTap.push(out.getReadPointer(0),out.getReadPointer(1),n);
     publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;midi.clear();
  }
