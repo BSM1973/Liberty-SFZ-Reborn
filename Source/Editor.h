@@ -110,6 +110,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  #include "Language.h"
  #include "FxPage.h"
  #include "ModulationPage.h"
+ #include "PlayPage.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;bool big=i>=Character&&i<=Texture;
     if(std::abs(val(i)-specs[i].def)<.0001f&&i<Drive)return;
@@ -174,9 +175,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     const auto& sample=p.engine.bank.samples[region.sample];
     return wavePreview.select(p.waveformRevision,region.sample,sample,region.sourceRange(sample.size()));
  }
- void waveform(Graphics& g){
+ void waveform(Graphics& g,int z){
     const auto& bank=p.engine.bank;
-    const int z=jlimit(0,int(bank.zones.size())-1,p.zone.load());
     const auto& region=bank.zones[z];
     const auto& source=bank.samples[region.sample];
     const auto& overview=waveData(region);
@@ -282,6 +282,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         }
         fill(g,{1100,658,325,49},back);
         const int regions=int(p.engine.bank.zones.size());
+        const int shownRegion=jlimit(0,regions-1,p.zone.load());
         const auto count=regions==1?tr(" RÉGION"," REGION"):tr(" RÉGIONS"," REGIONS");
         text(g,{1100,658,325,49},String(regions)+count+"   /   "+(p.selected<5?tr("DÉMO","DEMO"):String("SFZ")),17,white);
         badge(g,{421,663,173,40},preview<0?tr("Préécoute","Play preview"):String("Stop"),true);
@@ -293,16 +294,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             badge(g,{910,663,157,40},tr("Gel","Freeze"),enabled&&s.mode!=1&&val(GrainFreeze)>.5f);
         }
         if(tab==0){
-            if(s.filter)badge(g,{1326,752,98,35},filters[s.filter]);
-            if(val(Attack)!=24||val(Decay)!=370||val(Sustain)!=72||val(Release)!=1160){
-                double a=.04+.19*std::sqrt(val(Attack)/5000.),d=.05+.22*std::sqrt(val(Decay)/5000.),r=.06+.35*std::sqrt(val(Release)/8000.),h=val(Sustain)/100.;
-                graph(g,{418,797,472,71},cyan,[=](double t){return t<a?t/a:t<a+d?1-(1-h)*(t-a)/d:t<1-r?h:h*(1-t)/r;});
+            if(!zoom){
+                drawPlayEnvelope(g,shownRegion,p.engine.bank.zones[shownRegion]);
+                drawPlayFilter(g);
             }
-            if(s.filter||val(Cutoff)!=3810||val(Resonance)!=24)
-                graph(g,{951,797,472,71},violet,[&](double t){
-                    double x=std::log(30*std::pow(667.,t)/val(Cutoff)),q=std::exp(-x*x*10);
-                    return s.filter==3?q:.75/(1+std::exp(x*(s.filter==2?-4:s.filter==0?6:3)))+q*val(Resonance)*.003;
-                });
         }else{
             if(val(GranularOn)>.5f){
                 fill(g,{411,794,1019,203},back);
@@ -315,7 +310,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             }
             if(p.french||s.mode)badge(g,{1299,751,125,36},modes[s.mode]);
         }
-        waveform(g);
+        waveform(g,shownRegion);
     }else if(tab==2){
         drawModulation(g);
     }else if(tab==3){
@@ -403,6 +398,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
+    if(tab==0 && !zoom && playFilterMenu().contains(x,y) && w.deltaY!=0){
+        s.filter=jlimit(0,filters.size()-1,s.filter+(w.deltaY>0?1:-1));
+        p.publish();return;
+    }
     if(tab==2 && modulationWheel(x,y,w.deltaY)){p.publish();return;}
     if(x<378){scroll+=w.deltaY<0?1:-1;filterList();return;}
     for(auto d:knobs)if((!zoom||d.x>1450)&&std::abs(x-d.x)<47&&std::abs(y-d.y)<56){
@@ -472,10 +471,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         }
         if(at(603,661,45,44))s.loop=!s.loop;
         if(at(655,661,44,44))s.reverse=!s.reverse;
-        if(at(1298,750,128,40)){
-            if(tab==0)menu(filters,[this](int i){s.filter=i;});
-            else menu(modes,[this](int i){s.mode=i;});
-        }
+        if(tab==0 && playFilterMenu().contains(x,y))
+            menu(filters,[this](int i){s.filter=i;},playFilterMenu(),s.filter);
+        if(tab==1 && at(1298,750,128,40))menu(modes,[this](int i){s.mode=i;});
     }else if(tab==2){
         modulationMouse(x,y,e.getNumberOfClicks()>1);
     }else if(tab==3){

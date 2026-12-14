@@ -2,6 +2,8 @@
 #include "Granular.h"
 #include "FxRack.h"
 #include "Modulation.h"
+#include "PlayEnvelope.h"
+#include "PlayFilter.h"
 #include <array>
 namespace reborn {
 struct Route {int src=0,dst=0,amount=36;bool active=true;};
@@ -27,7 +29,7 @@ struct Voice {
  std::uint64_t event=0;
  int key=-1,region=0,envelopeRegion=0;
  double pos=0,age=0,velocity=0,env=0,drop=0,slide=0,step=0,amp=0,pan=0;
- double attack=0,decay=0,level=1,release=0;
+ PlayEnvelope envelope;
  int a=0,b=0;
  bool released=false,pedal=false,looping=false;
 };
@@ -267,17 +269,11 @@ struct Engine {
         if(bank.zones[i].one && matches(bank.zones[i]))start(i);
     return playedMelodic;
  }
- double filter(double x,int c,double g,double k){
-    for(int j=0;j<(cfg.filter==0?4:2);j+=2){
-        auto* s=state[c]+j;
-        double h=(x-(k+g)*s[0]-s[1])/(1+g*(g+k)),bp=g*h+s[0],lp=g*bp+s[1];
-        s[0]=g*h+bp;s[1]=g*bp+lp;
-        x=cfg.filter==2?h:cfg.filter==3?bp:lp;
-    }
-    return x;
- }
  void render(float* l,float* r,int count,bool raw=false){
     auto p=cfg.p;
+    // Discard the idle section's history so returning to LP24 cannot revive it.
+    if(cfg.filter!=0)
+        for(auto& channel:state)channel[2]=channel[3]=0.;
     fxProcessor.update(p,cfg.fx,cfg.order);
     const int halfLength=std::max(2,int(std::round(sr*p[GrainSize]*.0005)));
     for(int j=cfg.voices;j<64;j++)voice[j].key=-1;
@@ -338,18 +334,13 @@ struct Engine {
             if(s.file>=0&&!granular)bank.stream->ahead(i,s.file,int(std::clamp(v.pos,0.,double(s.frames-1))),s.frames,v.step>0?1:-1);
             // Region times are expressed in seconds. Panel controls scale
             // authored values relative to their initial settings.
-            const auto& envelope=bank.zones[v.envelopeRegion];
-            v.attack=envelope.attack<0?p[Attack]*.001:envelope.attack*p[Attack]/specs[Attack].def;
-            v.decay=envelope.decay<0?p[Decay]*.001:envelope.decay*p[Decay]/specs[Decay].def;
-            v.level=envelope.sustainLevel<0?p[Sustain]*.01:std::min(1.,envelope.sustainLevel*.01*p[Sustain]/specs[Sustain].def);
-            v.release=z.release<0?p[Release]*.001:z.release*p[Release]/specs[Release].def;
+            v.envelope=PlayEnvelope::from(p,bank.zones[v.envelopeRegion],z);
             v.looping=z.trigger==Trigger::attack && cfg.mode!=1 && (cfg.loop||cfg.mode==2||(z.loop&&(!z.sustain||!v.released)));
         }
         const double velocity=globalVoice?globalVoice->velocity:0.;
         const double cut=base[0]+velocity*velocityGain[0];
         const double texture=std::clamp(.01*p[Texture]+base[1]+velocity*velocityGain[1],0.,1.);
-        double hz=p[Cutoff]*std::exp2(4*cut+(p[Character]-64)*.023+mod*2);
-        double g=std::tan(tau*.5*std::clamp(hz/sr,.0001,.45)),k=1.6-.015*p[Resonance];
+        const PlayFilter filter(cfg.filter,sr,p[Cutoff],p[Resonance],p[Character],cut,mod);
         double gain=cfg.mute?0:std::pow(10.,p[Master]/20.);
         for(int j=0;j<frames;j++){
             double y[2]{};
@@ -370,10 +361,9 @@ struct Engine {
                 if(v.pos<v.a||v.pos>=v.b)v.pos=v.step>0?v.a:v.b-1;
 
                 if(v.released){
-                    if(!v.drop)v.drop=std::max(1e-10,v.env/std::max(1.,sr*v.release));
+                    if(!v.drop)v.drop=v.envelope.releaseStep(v.env,sr);
                     v.env-=v.drop;if(v.env<=0){v.key=-1;continue;}
-                }else if(v.age<v.attack)v.env=std::min(1.,v.env+1/(sr*v.attack));
-                else v.env=v.decay<=0?v.level:1-(1-v.level)*std::min(1.,(v.age-v.attack)/v.decay);
+                }else v.env=v.envelope.nextHeldLevel(v.age,v.env,sr);
                 double fade=1;
                 if(!v.looping&&p[Fade]>0&&v.travel!=0)
                     fade=std::min(1.,(v.step>0?b-v.pos:v.pos-a)/std::abs(v.travel)*1000/(sr*p[Fade]));
@@ -394,8 +384,8 @@ struct Engine {
                 if(v.region==region)cursorFrame=v.pos;
                 v.age+=1/sr;v.pos+=v.travel;
             }
-            double left=filter(y[0],0,g,k);
-            double right=filter(y[1],1,g,k);
+            double left=filter.process(y[0],state[0]);
+            double right=filter.process(y[1],state[1]);
             left+=texture*(std::tanh(3*left)*.55-left);
             right+=texture*(std::tanh(3*right)*.55-right);
             fxProcessor.process(left,right);

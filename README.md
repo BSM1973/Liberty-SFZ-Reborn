@@ -1,6 +1,12 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.4, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.5, JUCE et C++17.
+
+## Enveloppe et filtre dans Lecture 01 — version 0.7.5
+
+La courbe cyan montre l’enveloppe d’une nouvelle note pour la région affichée de la couche A. Jouer deux touches associées à des régions SFZ différentes permet de comparer leurs attaques et leurs relâchements. Les quatre potentiomètres mettent à l’échelle les valeurs `ampeg_*` définies par la banque. Le tracé prévoit une tenue de 500 ms après le déclin pour rendre le palier de sustain visible. Le numéro de région et la durée totale de cet exemple figurent au-dessus du graphe. Au clavier, lever la touche pendant l’attaque déclenche le relâchement à partir du niveau déjà atteint.
+
+La courbe violette montre le gain du filtre en dB suivant la fréquence, avant la saturation et les effets. Choisir LP24 ou LP12 pour comparer les pentes des deux passe-bas, HP12 pour le passe-haut ou BP12 pour le passe-bande. Le tracé suit la coupure, la résonance, la macro Caractère et la fréquence d’échantillonnage de l’hôte. Il représente la réponse de base avec la molette au repos et les modulations de coupure à zéro.
 
 ## Modulation 03 — version 0.7.4
 
@@ -98,7 +104,7 @@ Le français est sélectionné à la première ouverture. Le sélecteur Françai
 | Performance | Courbe de vélocité, pression globale, plage de pitch bend, 1 à 64 voix, glide et legato monophonique |
 | FX Rack | Dix inserts stéréo réordonnables : saturation, délai ping-pong, réverbération, égaliseur 8 bandes, compresseur, chorus, phaser, flanger, shimmer et bitcrusher. Chaque insert possède ses commandes et son bypass. Le limiteur master protège le signal après le mélange des quatre couches. Les anciennes sessions gardent leur réglage des trois effets d’origine. |
 
-Character agit sur la fréquence du filtre, Motion sur le vibrato, Space sur le mélange de la réverbération et Texture sur la saturation avant le rack. Les graphes de filtre et d’enveloppe sont schématiques. Le clavier reçoit les notes des 16 canaux MIDI. CC1 contrôle la modulation et CC64 la pédale.
+Character agit sur la fréquence du filtre, Motion sur le vibrato, Space sur le mélange de la réverbération et Texture sur la saturation avant le rack. Le clavier reçoit les notes des 16 canaux MIDI. CC1 contrôle la modulation et CC64 la pédale.
 
 ## Vérifier l’alternance des prises
 

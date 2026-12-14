@@ -14,6 +14,7 @@ class Plugin final: public AudioProcessor {
 public:
  Layers rack;
  SpectrumTap outputTap;
+ std::atomic<double> playSampleRate{44100};
  Pattern pattern,publishedPattern;
  MidiTools player;
  std::atomic<int> playingStep{-1},hostTempo{0};
@@ -193,7 +194,11 @@ public:
  const String getProgramName(int)override{return {};}
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
- void prepareToPlay(double fs,int)override{player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);performanceKey.store(KeyVelocity{});}
+ void prepareToPlay(double fs,int)override{
+    player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);
+    playSampleRate.store(fs,std::memory_order_relaxed);
+    performanceKey.store(KeyVelocity{});
+ }
  void releaseResources()override{rack.reset();player.clear();performanceKey.store(KeyVelocity{});}
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
