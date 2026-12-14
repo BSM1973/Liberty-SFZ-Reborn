@@ -33,6 +33,14 @@ String relinkHint(Plugin::FolderIssue issue)const{
 
 String relinkHint(const Plugin::RelinkRequest& request)const{
     if(request.sample.isEmpty())return relinkHint(request.issue);
+    if(request.bankLocated){
+        switch(request.issue){
+            case Plugin::FolderIssue::notFound:    return tr("Fichier absent du dossier.","File missing from folder.");
+            case Plugin::FolderIssue::unreadable:  return tr("Dossier inaccessible.","Folder unavailable.");
+            case Plugin::FolderIssue::invalidBank: return tr("Choisissez une copie lisible.","Choose a playable copy.");
+            default:                               return tr("Déposez son dossier ici.","Drop its audio folder here.");
+        }
+    }
     switch(request.issue){
         case Plugin::FolderIssue::notFound:
             return tr("Fichier absent. Déposez le dossier qui le contient.","File not found. Drop the folder containing it.");
@@ -47,6 +55,10 @@ String relinkHint(const Plugin::RelinkRequest& request)const{
 
 static String relinkFileName(const Plugin::RelinkRequest& request){
     return Plugin::bankLeaf(request.sample.isEmpty()?request.path:request.sample);
+}
+String relinkLocatedBank(const Plugin::RelinkRequest& request)const{
+    if(!request.bankLocated || request.sample.isEmpty())return {};
+    return tr("SFZ retrouvé · ","Located SFZ · ")+Plugin::bankLeaf(request.path);
 }
 
 std::unique_ptr<FileChooser> relinkChooser;
@@ -73,7 +85,15 @@ void drawRelink(Graphics& g){
     const auto buttonFont=jmax(19.f,11.f/k);
     badge(g,relinkButton(),audio?tr("Autre SFZ…","Other SFZ…"):tr("Choisir un SFZ…","Locate SFZ…"),true,buttonFont,.78f);
     badge(g,relinkFolderButton(),audio?tr("Dossier audio…","Audio folder…"):tr("Dossier…","Folder…"),true,buttonFont,.78f);
-    text(g,{652,84,698,30},relinkHint(*request),jmax(18.f,10.f/k),white,false,true);
+    const auto hintFont=jmax(18.f,10.f/k);
+    const auto located=relinkLocatedBank(*request);
+    if(located.isEmpty()){
+        text(g,{652,84,698,30},relinkHint(*request),hintFont,white,false,true);
+    }else{
+        text(g,{652,84,400,30},located,hintFont,cyan,false,true);
+        g.setColour(white);g.setFont(Font(FontOptions(hintFont)));
+        g.drawFittedText(relinkHint(*request),Box(1062,84,288,30),Justification::centredRight,1,.85f);
+    }
 }
 
 void completeRelink(std::uint64_t token,const File& file){
@@ -99,6 +119,8 @@ bool relinkMouseDown(int x,int y){
         if(folder){
             title=request->sample.isEmpty()?tr("Choisir le dossier des banques SFZ","Choose the SFZ banks folder")
                 :tr("Choisir le dossier de ","Choose the folder for ")+request->sample;
+            if(request->bankLocated && request->sample.isNotEmpty())
+                title+=" ("+request->path+")";
         }
         relinkChooser=std::make_unique<FileChooser>(title,File{},folder?"":"*.sfz");
         const int mode=folder?FileBrowserComponent::canSelectDirectories:FileBrowserComponent::canSelectFiles;

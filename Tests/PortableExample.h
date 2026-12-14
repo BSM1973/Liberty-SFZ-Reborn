@@ -42,7 +42,7 @@ bool EditorTest::portableExample(const File& examples,const File& destination) {
                          .getNonexistentChildFile("Liberty-Portable-Example","",false);
     const ScopeGuard cleanup{[&]{moved.deleteRecursively();}};
     UI_EXPECT(destination.copyDirectoryTo(moved));
-    auto auditionKit=[&](const File& expectedBanks,bool renamed) {
+    auto auditionKit=[&](const File& expectedBanks,bool renamed,const File& audioFolder=File{}) {
         auto player=std::make_unique<Plugin>();
         player->prepareToPlay(44100,256);
         player->setNonRealtime(true);
@@ -54,6 +54,14 @@ bool EditorTest::portableExample(const File& examples,const File& destination) {
             UI_EXPECT(!waitLoad(*player));
             const auto missing=player->getRelinkRequest();
             UI_EXPECT(missing && player->relinkFolder(missing->token,expectedBanks));
+        }
+        if (audioFolder!=File{}) {
+            for(int layer : {0,1}) {
+                UI_EXPECT(!waitLoad(*player));
+                const auto next=player->getRelinkRequest();
+                UI_EXPECT(next && next->bankLocated && next->layer==layer && next->sample.isNotEmpty());
+                UI_EXPECT(player->relinkSampleFolder(next->token,audioFolder));
+            }
         }
         UI_EXPECT(waitLoad(*player) && !player->getRelinkRequest());
         UI_EXPECT(player->paths[0]==expectedBanks.getChildFile("GlassKeys.sfz").getFullPathName());
@@ -83,6 +91,11 @@ bool EditorTest::portableExample(const File& examples,const File& destination) {
     const auto concert=moved.getChildFile("Banques concert");
     UI_EXPECT(movedBanks.moveFileTo(concert));
     UI_EXPECT(auditionKit(concert,true));
+    const auto audio=moved.getChildFile("Prises audio");
+    UI_EXPECT(audio.createDirectory().wasOk());
+    for(const char* wave : {"Soft.wav","Bright.wav"})
+        UI_EXPECT(concert.getChildFile(wave).moveFileTo(audio.getChildFile(wave)));
+    UI_EXPECT(auditionKit(concert,true,audio));
     return true;
 }
 }

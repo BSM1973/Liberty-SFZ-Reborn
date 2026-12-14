@@ -95,14 +95,16 @@ bool EditorTest::relinkFolder(const File& examples) {
         return request && p.relinkFolder(request->token,folder);
     };
     using Issue=Plugin::FolderIssue;
+    const auto stillLive=[&]{
+        MemoryBlock current;
+        p.getStateInformation(current);
+        return current==prior && p.engine.notes[60].down && sound(-1)>.001f;
+    };
     const auto failedSafely=[&](Issue issue,const File& candidate){
         const auto initial=p.getRelinkRequest();
         if(!initial || !p.relinkFolder(initial->token,candidate) || waitLoad(p))return false;
         const auto retry=p.getRelinkRequest();
-        if(!retry || retry->issue!=issue)return false;
-        MemoryBlock current;
-        p.getStateInformation(current);
-        return current==prior && p.engine.notes[60].down && sound(-1)>.001f;
+        return retry && retry->issue==issue && retry->sample.isEmpty() && stillLive();
     };
 
     // Bells is present but Piano is missing, then ambiguous, then unreadable.
@@ -110,7 +112,14 @@ bool EditorTest::relinkFolder(const File& examples) {
     UI_EXPECT(failedSafely(Issue::unreadable,root.getChildFile("Disconnected")));
     UI_EXPECT(writeBank(newA,72) && writeBank(duplicate,90) && failedSafely(Issue::ambiguous,folder));
     UI_EXPECT(duplicate.deleteFile());
-    UI_EXPECT(newA.replaceWithText("<region> key=72 sample=Absent.wav") && failedSafely(Issue::invalidBank,folder));
+    UI_EXPECT(newA.replaceWithText("<region> key=72") && failedSafely(Issue::invalidBank,folder));
+    UI_EXPECT(newA.getSiblingFile("Unreadable.wav").replaceWithText("not a WAV"));
+    UI_EXPECT(newA.replaceWithText("<region> key=72 sample=Unreadable.wav") && failedSafely(Issue::invalidBank,folder));
+    UI_EXPECT(newA.replaceWithText("<region> key=72 sample=Absent.wav") && tryFolder() && !waitLoad(p));
+    const auto missingAudio=p.getRelinkRequest();
+    UI_EXPECT(missingAudio && missingAudio->layer==0 && missingAudio->path==newPathA
+              && missingAudio->bankLocated && missingAudio->sample=="Absent.wav"
+              && missingAudio->issue==Issue::none && stillLive());
     UI_EXPECT(writeBank(newA,72));
     // Two distinct saved pianos must not silently collapse into the only matching file.
     UI_EXPECT(recall(homonyms) && failedSafely(Issue::ambiguous,folder));
@@ -151,22 +160,25 @@ bool EditorTest::relinkFolder(const File& examples) {
     UI_EXPECT(reopened->favs==stars && reopened->library==catalogue);
 
     // This narrower folder contains A but cannot solve D. If the user then
-    // picks a broken D, keep that choice retryable before asking for A.
+    // picks a D with missing audio, allow choosing a different D before asking for A.
     UI_EXPECT(recall(session));
     const auto first=p.getRelinkRequest();
     UI_EXPECT(p.relinkFolder(first->token,newA.getParentDirectory()) && !waitLoad(p));
     const auto needD=p.getRelinkRequest();
-    UI_EXPECT(needD && needD->layer==3 && needD->issue==Issue::notFound);
+    UI_EXPECT(needD && needD->layer==3 && needD->path==foreignD && needD->issue==Issue::notFound);
     const auto broken=root.getChildFile("Broken.sfz");
     UI_EXPECT(broken.replaceWithText("<region> key=75 sample=Absent.wav"));
     UI_EXPECT(p.relinkBank(needD->token,broken) && !waitLoad(p));
     const auto retryD=p.getRelinkRequest();
-    UI_EXPECT(retryD && retryD->layer==3 && retryD->path==foreignD && retryD->token!=needD->token);
+    UI_EXPECT(retryD && retryD->layer==3 && retryD->path==broken.getFullPathName()
+              && retryD->bankLocated && retryD->sample=="Absent.wav" && retryD->issue==Issue::none
+              && retryD->token!=needD->token);
     UI_EXPECT(p.paths==fixed && p.engine.notes[72].down && sound(-1)>.001f);
     UI_EXPECT(p.relinkBank(retryD->token,newD) && !waitLoad(p));
     const auto needA=p.getRelinkRequest();
     UI_EXPECT(needA && needA->layer==0 && p.relinkBank(needA->token,newA));
     UI_EXPECT(waitLoad(p) && p.paths==fixed && !p.getRelinkRequest() && sound(72)>.001f);
+    UI_EXPECT(p.library==catalogue && p.favs==stars);
 
     // Disk presets keep the receiving session's language and favourites.
     p.setLanguage(true);

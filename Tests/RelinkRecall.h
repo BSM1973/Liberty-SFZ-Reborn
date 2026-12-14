@@ -94,11 +94,14 @@ bool EditorTest::relinkRecall(const File& examples) {
     UI_EXPECT(missing && missing->layer==0 && missing->path==oldA);
     UI_EXPECT(p.relinkBank(missing->token,broken) && !waitLoad(p) && stillPlaying(prior,60));
     const auto retry=p.getRelinkRequest();
-    UI_EXPECT(retry && retry->layer==0 && retry->path==oldA && retry->token!=missing->token);
+    UI_EXPECT(retry && retry->layer==0 && retry->path==broken.getFullPathName()
+              && retry->bankLocated && retry->sample=="Unavailable.wav"
+              && retry->issue==Plugin::FolderIssue::none && retry->token!=missing->token);
     UI_EXPECT(!p.relinkBank(missing->token,File(newD)));
     UI_EXPECT(p.relinkBank(retry->token,File(newA)) && !waitLoad(p) && stillPlaying(prior,60));
     missing=p.getRelinkRequest();
-    UI_EXPECT(missing && missing->layer==3 && missing->path==oldD);
+    UI_EXPECT(missing && missing->layer==3 && missing->path==oldD && missing->sample.isEmpty());
+    UI_EXPECT(!p.relinkSampleFolder(retry->token,dir));
     UI_EXPECT(p.relinkBank(missing->token,File(newD)) && waitLoad(p) && host.changed());
     UI_EXPECT(!p.getRelinkRequest() && p.paths==repaired && !p.french);
     StringArray catalogue=names;

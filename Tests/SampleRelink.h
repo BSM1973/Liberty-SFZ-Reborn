@@ -113,6 +113,36 @@ bool EditorTest::sampleRelink(const File& examples) {
         UI_EXPECT(samples.size()==2 && samples[0].l==soft && samples[1].l==bright);
     }
 
+    // A bank can disappear while the audio-folder chooser is open, including
+    // during an ordinary import with no saved session to restore.
+    {
+        const auto initial=root.getChildFile("Late.sfz");
+        const auto movedDir=root.getChildFile("Relocated instrument");
+        const auto moved=movedDir.getChildFile(initial.getFileName());
+        UI_EXPECT(initial.replaceWithText("<region> key=72 sample=Piano.wav"));
+        auto imported=std::make_unique<Plugin>();
+        imported->prepareToPlay(44100,256);
+        imported->setNonRealtime(true);
+        UI_EXPECT(play(*imported,60)>.001f);
+        imported->load(initial.getFullPathName(),1);
+        UI_EXPECT(!waitLoad(*imported));
+        const auto audioRequest=imported->getRelinkRequest();
+        UI_EXPECT(audioRequest && audioRequest->layer==1 && audioRequest->sample=="Piano.wav");
+        UI_EXPECT(movedDir.createDirectory().wasOk() && initial.moveFileTo(moved));
+        UI_EXPECT(imported->relinkSampleFolder(audioRequest->token,newPiano) && !waitLoad(*imported));
+        const auto bankRequest=imported->getRelinkRequest();
+        UI_EXPECT(bankRequest && bankRequest->sample.isEmpty() && bankRequest->path==initial.getFullPathName());
+        UI_EXPECT(imported->relinkFolder(bankRequest->token,movedDir));
+        if(!waitLoad(*imported)){
+            const auto retry=imported->getRelinkRequest();
+            UI_EXPECT(retry && retry->bankLocated && retry->path==moved.getFullPathName() && retry->sample=="Piano.wav");
+            UI_EXPECT(imported->relinkSampleFolder(retry->token,newPiano) && waitLoad(*imported));
+        }
+        UI_EXPECT(imported->paths[1]==moved.getFullPathName() && !imported->getRelinkRequest());
+        UI_EXPECT(imported->engine.notes[60].down && play(*imported,-1)>.0001f);
+        const auto& samples=imported->rack.part[1].bank.samples;
+        UI_EXPECT(samples.size()==1 && samples[0].l==soft);
+    }
     // A foreign absolute sample path is never a directory relative to this bank.
     {
         const auto bank=root.getChildFile("Foreign.sfz");

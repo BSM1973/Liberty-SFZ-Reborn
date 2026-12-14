@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.19, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.20, JUCE et C++17.
+
+## Rouvrir un projet dont les banques et les prises ont été séparées — version 0.7.20
+
+Quand le SFZ et ses échantillons ont changé d’emplacement, les deux choix se font à la suite dans le bandeau. Retrouver d’abord le SFZ avec **Choisir un SFZ…** ou **Dossier…**. Si la banque retrouvée réclame un fichier audio, le bandeau indique son nom et celui de l’échantillon. Cliquer sur **Dossier audio…** ou y déposer le dossier qui contient directement le fichier affiché. **Autre SFZ…** permet de revenir sur un choix de banque.
+
+Le son en cours reste jouable pendant la recherche. Après la récupération de toutes les couches, enregistrer le projet ou le preset pour retrouver les chemins au prochain chargement.
+
+Pour l’essayer sur une copie de **Glass Split**, renommer `Banks` en `Banques concert`, puis déplacer `Soft.wav` et `Bright.wav` dans un dossier `Prises audio`. Laisser `Mapping` auprès des SFZ. Ouvrir `Presets/Glass Split.reborn`, indiquer `Banques concert`, puis `Prises audio` lorsque chaque banque le demande. Jouer les notes MIDI 59 et 60 pour vérifier le split et répéter la note 60 pour entendre l’alternance des prises.
 
 ## Retrouver les échantillons audio d’un SFZ — version 0.7.19
 
@@ -20,7 +28,7 @@ Pour essayer avec le kit **Glass Split**, renommer son dossier `Banks` en `Banqu
 
 ## Retrouver une banque déplacée — version 0.7.17
 
-Quand une session de la station audio ou un preset `.reborn` réclame un SFZ introuvable, le bandeau en haut de l’instrument indique la couche et le fichier recherchés. Cliquer sur **Choisir un SFZ…** pour sélectionner le fichier à son nouvel emplacement, ou le déposer directement sur le bandeau. Le fichier peut avoir été renommé. Choisir un SFZ de remplacement dont les échantillons et les fichiers de mapping sont accessibles. Si seul le dossier audio d’une banque a changé, utiliser **Dossier audio…** dans le bandeau **Audio manquant**.
+Quand une session de la station audio ou un preset `.reborn` réclame un SFZ introuvable, le bandeau en haut de l’instrument indique la couche et le fichier recherchés. Cliquer sur **Choisir un SFZ…** pour sélectionner le fichier à son nouvel emplacement, ou le déposer directement sur le bandeau. Le fichier peut avoir été renommé. Les fichiers de mapping inclus doivent rester accessibles. Si les échantillons ont changé de dossier, le bandeau permet de poursuivre avec **Dossier audio…**.
 
 Si plusieurs couches partageaient exactement la même référence, un seul choix suffit. Pour des références différentes, l’instrument demande les fichiers manquants l’un après l’autre. Le son précédent reste jouable pendant la recherche. Les couches et les réglages de la session ou du preset sont rappelés ensemble lorsque toutes les banques nécessaires sont disponibles.
 
