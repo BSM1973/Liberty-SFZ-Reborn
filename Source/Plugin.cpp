@@ -358,7 +358,7 @@ public:
     const int slash=ref.lastIndexOfChar('/');
     if(slash<0)return {};
     StringArray parts=StringArray::fromTokens(ref.substring(0,slash),"/",{});
-    parts.removeEmptyStrings();parts.removeString(".");
+    parts.removeEmptyStrings(false);parts.removeString(".");
     auto key=parts.joinIntoString("/");
     if(ref.startsWithChar('/'))key=(ref.startsWith("//")?"//":"/")+key;
     if(key.length()==2 && key[1]==':' && ref.substring(0,3)==key+"/")key+="/";
@@ -370,9 +370,11 @@ public:
     return dir.isEmpty()?"./"+leaf:"./"+dir+"/"+leaf;
  }
  static File sampleFile(const File& bank,const String& ref,const SampleFolders& folders){
-    const auto original=bank.getParentDirectory().getChildFile(ref);
-    if(original.exists())return original;
     const auto dir=sampleDirectory(ref);
+    if(!PresetPaths::savedAbsoluteFolder(dir) || PresetPaths::nativeAbsoluteFolder(dir)){
+        const auto original=bank.getParentDirectory().getChildFile(ref);
+        if(original.exists())return original;
+    }
     const auto leaf=ref.fromLastOccurrenceOf("/",false,false);
     for(const auto& key:{sampleFileKey(dir,leaf),dir}){
         const auto saved=folders.find(key);
@@ -645,7 +647,8 @@ public:
             for(auto index:order){
                 layer=index;
                 if(ticket!=generation)return;
-                bool reopen=previous[layer]!=wanted[layer] || checkMap[layer] || (recall && recall->verifyBank[layer]);
+                const bool pickedBank=retry && folder==File{} && retry->wanted[layer]==retry->wanted[retry->layer];
+                bool reopen=previous[layer]!=wanted[layer] || checkMap[layer] || pickedBank || (recall && recall->verifyBank[layer]);
                 if(!reopen && (recall || layer==checkLayer) && localBankReference(wanted[layer])){
                     const File sfz(wanted[layer]);
                     if(!sfz.existsAsFile())throw std::runtime_error("Missing SFZ");

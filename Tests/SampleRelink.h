@@ -113,6 +113,27 @@ bool EditorTest::sampleRelink(const File& examples) {
         UI_EXPECT(samples.size()==2 && samples[0].l==soft && samples[1].l==bright);
     }
 
+    // A foreign absolute sample path is never a directory relative to this bank.
+    {
+        const auto bank=root.getChildFile("Foreign.sfz");
+       #if JUCE_WINDOWS
+        const String foreign="/Volumes/Foreign/Takes/Piano.wav";
+       #else
+        const String foreign="Q:/Takes/Piano.wav";
+        const auto decoy=root.getChildFile("./Q:").getChildFile("Takes/Piano.wav");
+        UI_EXPECT(decoy.getParentDirectory().createDirectory().wasOk());
+        UI_EXPECT(examples.getChildFile("Bright.wav").copyFileTo(decoy));
+       #endif
+        UI_EXPECT(bank.replaceWithText("<region> key=60 sample="+foreign));
+        auto imported=std::make_unique<Plugin>();
+        imported->load(bank.getFullPathName());
+        UI_EXPECT(!waitLoad(*imported));
+        const auto missing=imported->getRelinkRequest();
+        UI_EXPECT(missing && missing->sample==foreign);
+        UI_EXPECT(imported->relinkSampleFolder(missing->token,newPiano) && waitLoad(*imported));
+        UI_EXPECT(imported->engine.bank.samples.size()==1 && imported->engine.bank.samples[0].l==soft);
+    }
+
     // Move the entire kit. The saved preset must locate both maps without its old absolute directory.
     const auto stage=root.getChildFile("Stage");
     UI_EXPECT(kit.moveFileTo(stage));
