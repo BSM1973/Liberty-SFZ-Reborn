@@ -33,7 +33,6 @@
     title({79,263,221,35},tr("BIBLIOTHÈQUE",""));
     badge(g,{44,943,315,51},tr("+ Ajouter des SFZ",""),true);
     title({1514,513,251,36},"MACROS DE JEU");
-    title({1498,965,292,35},"MACROS GLOBALES",16);
     title({76,1044,254,31},"CLAVIER MIDI");
     title({1585,1046,229,30},tr("ENTRÉE MIDI",""),16);
     title({658,40,492,30},tr("Redécouvrez vos échantillons.",""),21);
@@ -50,11 +49,10 @@
         title({453,257,435,37},tr("RÉPONSE À LA VÉLOCITÉ",""));title({453,714,391,37},"GESTION DES VOIX");
     }
     for(auto d:knobs){
-        if(!d.id||(zoom&&d.x<1450)||(tab==4&&d.id>=Drive))continue;
-        bool big=d.id<=Texture;
-        int w=big?152:tab==0&&d.id<=Release?110:180;
-        Box b(d.x-w/2,d.y+(big?58:33),w,27);
-        fill(g,b,back);text(g,b,parameterLabel(d.id),big?20.f:16.f,white,true);
+        if(d.id<=Texture||(zoom&&d.x<1450)||(tab==4&&d.id>=Drive))continue;
+        int w=tab==0&&d.id<=Release?110:180;
+        Box b(d.x-w/2,d.y+33,w,27);
+        fill(g,b,back);text(g,b,parameterLabel(d.id),16.f,white,true);
     }
  }
  void words(){

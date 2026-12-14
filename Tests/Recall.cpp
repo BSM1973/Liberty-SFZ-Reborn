@@ -17,6 +17,7 @@ struct EditorTest {
     static bool play(const File& previews);
     static bool libraryBrowser(const File& previews);
     static bool keyboardPanel(const File& previews);
+    static bool macroPanel(const File& previews);
     static bool screenshot(Editor& editor,const File& dir,const String& name) {
         if (dir == File{}) return true;
         if (dir.createDirectory().failed()) return false;
@@ -244,11 +245,17 @@ static bool stereoSpectrum() {
 #include "LibraryUI.h"
 #include "KeyboardMidi.h"
 #include "KeyboardUI.h"
+#include "MacroRecall.h"
+#include "MacroUI.h"
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
     CHECK(argc==2 || argc==3);
+    if(argc==2 && String(argv[1])=="--macro-recall")
+        return macroRecall() ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--macros")
+        return EditorTest::macroPanel(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==2 && String(argv[1])=="--keyboard-midi")
         return keyboardMidi() ? 0 : 1;
     if(argc==3 && String(argv[1])=="--keyboard")

@@ -29,6 +29,18 @@ public:
  Paths paths{names[0]},requested=paths;
  bool recallPending=false;
  RangedAudioParameter* xy[2]{};
+ struct MacroBanks {
+    // The active bank lives in the four automatable parameters.
+    std::array<float,Texture-Character+1> inactive{};
+    int active=0;
+    bool hasAlternate=false;
+ };
+ MacroBanks macroBanks;
+ // The UI lock protects the save target, including host saves triggered by a gesture.
+ const float* macroSaveTarget=nullptr;
+ std::atomic<std::uint32_t> macroRevision{0};
+ std::array<float,Texture-Character+1> lastAudioMacros{
+    specs[Character].def,specs[Motion].def,specs[Space].def,specs[Texture].def};
  struct Catalogue {
     StringArray files=names,stars;
  };
@@ -36,6 +48,7 @@ public:
     Pattern pattern;
     Mix mix;
     Settings settings;
+    MacroBanks macroBanks;
     float values[Count]{};
     bool french=true;
     float xy[2]{.5f,.5f};
@@ -110,6 +123,30 @@ public:
     engine.bank=demo(0);
  }
  ~Plugin() override {++generation;worker.removeAllJobs(true,-1);}
+ void selectMacroBank(int index){
+    ScopedLock lock(ui);
+    if(!isPositiveAndBelow(index,2)||index==macroBanks.active||macroSaveTarget!=nullptr)return;
+    const auto target=macroBanks.inactive;
+    const bool recallValues=macroBanks.hasAlternate;
+    for(int id=Character;id<=Texture;++id)
+        macroBanks.inactive[id-Character]=params[id]->getValue();
+    macroBanks.hasAlternate=true;
+    macroBanks.active=index;
+    if(recallValues){
+        const ScopedValueSetter<const float*> saving(macroSaveTarget,target.data());
+        macroRevision.fetch_add(1,std::memory_order_acq_rel);
+        for(int id=Character;id<=Texture;++id){
+            const auto value=target[id-Character];
+            auto* param=params[id];
+            if(param->getValue()==value)continue;
+            param->beginChangeGesture();
+            param->setValueNotifyingHost(value);
+            param->endChangeGesture();
+        }
+        macroRevision.fetch_add(1,std::memory_order_release);
+    }
+    updateHostDisplay(AudioProcessorListener::ChangeDetails{}.withNonParameterStateChanged(true));
+ }
  String label(int i)const{return i<5?names[i]:File(library[i]).getFileNameWithoutExtension();}
  static bool isSfzReference(const String& path){
     return File::isAbsolutePath(path)&&path.endsWithIgnoreCase(".sfz");
@@ -177,6 +214,7 @@ public:
  // Called with ui held. Never wait for the callback lock here: a host can already
  // own it when it calls getStateInformation or setStateInformation.
  bool commitLoad(const Paths& wanted,std::array<Bank,4>& banks,const std::shared_ptr<Recall>& recall){
+    if(macroSaveTarget!=nullptr)return false;
     ScopedTryLock audio(getCallbackLock());
     if(!audio.isLocked())return false;
     const bool newPrimary=paths[0]!=wanted[0];
@@ -252,6 +290,8 @@ public:
     });
  }
  void apply(const Recall& state){
+    const ScopedValueSetter<const float*> saving(macroSaveTarget,state.values+Character);
+    macroBanks=state.macroBanks;
     settings=state.settings;pattern=state.pattern;mix=state.mix;publish();
     for(int i=0;i<Count;i++)params[i]->setValueNotifyingHost(state.values[i]);
     for(int i=0;i<2;i++)xy[i]->setValueNotifyingHost(state.xy[i]);
@@ -305,7 +345,15 @@ public:
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
     {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked()){audioSettings=published;rack.mix=publishedMix;player.cfg=publishedPattern;}}
+    const auto revision=macroRevision.load(std::memory_order_acquire);
     for(int i=0;i<Count;i++)audioSettings.p[i]=params[i]->convertFrom0to1(params[i]->getValue());
+    // Bank switches notify the existing four host parameters individually. A block
+    // which straddles those notifications keeps its previous complete macro set.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if((revision & 1u)!=0 || revision!=macroRevision.load(std::memory_order_relaxed))
+        std::copy(lastAudioMacros.begin(),lastAudioMacros.end(),audioSettings.p+Character);
+    else
+        std::copy_n(audioSettings.p+Character,lastAudioMacros.size(),lastAudioMacros.begin());
     rack.mix.x=xy[0]->getValue();rack.mix.y=xy[1]->getValue();
     rack.update(audioSettings,isNonRealtime());
     for(auto& e:rack.part){e.bend=pitch;e.mod=wheel;}
@@ -369,7 +417,17 @@ public:
     for(auto path:library)if(!names.contains(path))x.createNewChildElement("file")->setAttribute("path",path);
     for(auto path:favs)x.createNewChildElement("fav")->setAttribute("path",path);
     }
-    for(int i=0;i<Count;i++)x.setAttribute("p"+String(i),double(params[i]->getValue()));
+    for(int i=0;i<Count;i++){
+        const auto value=macroSaveTarget && i>=Character && i<=Texture ? macroSaveTarget[i-Character]
+                                                                        : params[i]->getValue();
+        x.setAttribute("p"+String(i),double(value));
+    }
+    if(macroBanks.hasAlternate){
+        auto* banks=x.createNewChildElement("macroBanks");
+        banks->setAttribute("active",macroBanks.active==0?"A":"B");
+        for(int id=Character;id<=Texture;++id)
+            banks->setAttribute(specs[id].name,double(macroBanks.inactive[id-Character]));
+    }
     auto& s=settings;
     std::ostringstream o;
     o<<s.filter<<' '<<s.shape<<' '<<s.curve<<' '<<s.voices<<' '<<s.mode<<' '<<s.legato<<' '<<s.loop<<' '<<s.reverse<<' '<<s.mute<<' '<<s.routes;
@@ -402,6 +460,17 @@ public:
     auto bounded=[](double v,double lo,double hi){return float(std::isfinite(v)?jlimit(lo,hi,v):lo);};
     for(int i=0;i<Count;i++)
         state->values[i]=bounded(x->getDoubleAttribute("p"+String(i),params[i]->getDefaultValue()),0,1);
+    if(const auto* banks=x->getChildByName("macroBanks")){
+        const auto active=banks->getStringAttribute("active");
+        if(active!="A" && active!="B")return;
+        state->macroBanks.active=(active=="B"?1:0);
+        state->macroBanks.hasAlternate=true;
+        for(int id=Character;id<=Texture;++id){
+            const auto v=banks->getDoubleAttribute(specs[id].name,-1.);
+            if(!std::isfinite(v) || v<0 || v>1)return;
+            state->macroBanks.inactive[id-Character]=float(v);
+        }
+    }
     state->french=x->getBoolAttribute("fr",true);
     state->mix.morph=x->getBoolAttribute("morph");
     state->xy[0]=bounded(x->getDoubleAttribute("x",.5),0,1);

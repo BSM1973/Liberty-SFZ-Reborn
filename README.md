@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.7, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.8, JUCE et C++17.
+
+## Comparaison des macros A/B — version 0.7.8
+
+Régler un son avec **A**, puis cliquer sur **B** au bas du panneau des macros. À la première visite, B reprend les quatre valeurs de A. Modifier B, par exemple en augmentant **Caractère** et **Espace**, puis alterner entre A et B pour comparer les deux réglages sur le même instrument. Les touches A et B restent accessibles sur chaque onglet.
+
+**Caractère** déplace la coupure du filtre, **Mouvement** dose le vibrato du LFO, **Espace** ajuste le mélange de la réverbération quand son insert est actif et **Texture** dose la saturation avant le rack. Le volume master, les banques SFZ et les réglages des inserts sont communs aux deux écoutes. Un double-clic rétablit la valeur d’usine d’une macro. La flèche circulaire rétablit les quatre macros de la banque affichée.
+
+Les quatre paramètres d’automation existants pilotent la banque active. Une session ou un preset `.reborn` mémorise les deux réglages et la sélection A/B. Un ancien preset s’ouvre sur A avec ses valeurs d’origine.
 
 ## Clavier MIDI de la façade — version 0.7.7
 
