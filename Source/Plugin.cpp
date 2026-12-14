@@ -6,6 +6,7 @@
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
 #include "WaveformPreview.h"
+#include <optional>
 using namespace juce;
 namespace reborn {
 const StringArray names{"Aurora Felt","Glass Atlas","Nocturne Air","Signal Bloom","Sub Meridian"};
@@ -25,7 +26,11 @@ public:
  bool french=true;
  using Paths=std::array<String,4>;
  Paths paths{names[0]},requested=paths;
+ bool recallPending=false;
  RangedAudioParameter* xy[2]{};
+ struct Catalogue {
+    StringArray files=names,stars;
+ };
  struct Recall {
     Pattern pattern;
     Mix mix;
@@ -33,11 +38,12 @@ public:
     float values[Count]{};
     bool french=true;
     float xy[2]{.5f,.5f};
+    std::optional<Catalogue> catalogue; // Only a host session owns the library and language.
  };
  MidiKeyboardState keys;
  StringArray library=names,favs;
  int selected=0;
- std::uint64_t waveformRevision=0;
+ std::uint64_t waveformRevision=0,libraryRevision=0;
  String status="READY";
  std::atomic<int> currentSwitch{-1},zone{0},generation{0};
  static_assert(sizeof(KeyVelocity)==4 && std::atomic<KeyVelocity>::is_always_lock_free);
@@ -102,6 +108,20 @@ public:
  }
  ~Plugin() override {++generation;worker.removeAllJobs(true,-1);}
  String label(int i)const{return i<5?names[i]:File(library[i]).getFileNameWithoutExtension();}
+ static bool isSfzReference(const String& path){
+    return File::isAbsolutePath(path)&&path.endsWithIgnoreCase(".sfz");
+ }
+ String addReferences(const StringArray& files){
+    ScopedLock lock(ui);
+    String first;
+    const auto previousSize=library.size();
+    for(const auto& path:files)if(isSfzReference(path)){
+        if(first.isEmpty())first=path;
+        library.addIfNotAlreadyThere(path);
+    }
+    if(library.size()!=previousSize)++libraryRevision;
+    return first;
+ }
  void publish(){SpinLock::ScopedLockType guard(control);published=settings;publishedMix=mix;publishedPattern=pattern;}
  Bank readBank(String path,int ticket){
             if(path.isEmpty())return {};
@@ -110,7 +130,8 @@ public:
             if(id>=0)next=demo(id);
             else{
                 File sfz(path);
-                if(!sfz.existsAsFile()||sfz.getSize()>16000000)throw std::runtime_error("Missing or oversized SFZ");
+                if(!sfz.existsAsFile())throw std::runtime_error("Missing SFZ");
+                if(sfz.getSize()>16000000)throw std::runtime_error("SFZ exceeds 16 MB");
                 auto disk=std::make_shared<DiskFiles>();
                 int64 total=0;
                 next=parse(SfzSource::load(fs::u8path(path.toStdString())),[&](string file){
@@ -145,42 +166,90 @@ public:
             return next;
  }
  void load(String path,int index=0){
-    auto wanted=requested;wanted[index]=path;loadSet(wanted,{});
+    ScopedLock guard(ui);
+    auto wanted=recallPending?paths:requested;
+    wanted[index]=path;
+    loadSet(wanted,{});
+ }
+ // Called with ui held. Never wait for the callback lock here: a host can already
+ // own it when it calls getStateInformation or setStateInformation.
+ bool commitLoad(const Paths& wanted,std::array<Bank,4>& banks,const std::shared_ptr<Recall>& recall){
+    ScopedTryLock audio(getCallbackLock());
+    if(!audio.isLocked())return false;
+    const bool newPrimary=paths[0]!=wanted[0];
+    for(int i=0;i<4;i++)if(paths[i]!=wanted[i]){
+        std::swap(rack.part[i].bank,banks[i]);
+        if(!recall)rack.part[i].reset();
+    }
+    if(recall){
+        player.clear();rack.reset();
+        if(recall->catalogue){
+            auto& catalogue=*recall->catalogue;
+            if(library!=catalogue.files){std::swap(library,catalogue.files);++libraryRevision;}
+            std::swap(favs,catalogue.stars);
+            french=recall->french;
+        }
+    }
+    if(!recall||!recall->catalogue){
+        const auto count=library.size();
+        for(const auto& path:wanted)if(path.isNotEmpty())library.addIfNotAlreadyThere(path);
+        if(count!=library.size())++libraryRevision;
+    }
+    paths=wanted;selected=library.indexOf(paths[0]);
+    if(newPrimary)++waveformRevision;
+    if(newPrimary||recall){
+        currentSwitch=engine.articulation;zone=0;position=0;grainCount=0;
+        performanceKey.store(engine.performanceKey(),std::memory_order_relaxed);
+    }
+    recallPending=false;status="READY";
+    if(recall)apply(*recall);
+    return true;
  }
  void loadSet(Paths wanted,std::shared_ptr<Recall> recall){
-    requested=wanted;
+    ScopedLock guard(ui);
+    const int ticket=++generation;
+    requested=wanted;recallPending=bool(recall);status="LOADING";
     const auto previous=paths;
-    int ticket=++generation;status="LOADING";
+    if(wanted==previous){
+        if(!recall){status="READY";return;}
+        std::array<Bank,4> unchanged;
+        if(commitLoad(wanted,unchanged,recall))return;
+    }
     worker.addJob([this,wanted,previous,ticket,recall](){
+        std::array<Bank,4> next;
+        int layer=0;
         try{
-            std::array<Bank,4> next;
-            for(int i=0;i<4;i++){
+            for(;layer<4;++layer){
                 if(ticket!=generation)return;
-                if(previous[i]!=wanted[i])next[i]=readBank(wanted[i],ticket);
+                if(previous[layer]!=wanted[layer])next[layer]=readBank(wanted[layer],ticket);
             }
-            ScopedLock guard(ui);if(ticket!=generation)return;
-            for(auto& path:wanted)if(path.isNotEmpty())library.addIfNotAlreadyThere(path);
-            paths=wanted;selected=library.indexOf(paths[0]);
-            {
-                ScopedLock audio(getCallbackLock());
-                if(previous[0]!=wanted[0])++waveformRevision;
-                for(int i=0;i<4;i++){
-                    if(previous[i]!=wanted[i])std::swap(rack.part[i].bank,next[i]);
-                    if(recall||previous[i]!=wanted[i])rack.part[i].reset();
+            for(;;){
+                {
+                    ScopedLock lock(ui);
+                    if(ticket!=generation||commitLoad(wanted,next,recall))return;
                 }
-                currentSwitch=engine.articulation;zone=0;position=0;grainCount=0;
-                performanceKey.store(engine.performanceKey(),std::memory_order_relaxed);
-                if(recall){player.clear();apply(*recall);}
+                Thread::sleep(1);
             }
-            status="READY";
         }catch(const std::exception& e){
-            ScopedLock guard(ui);
-            if(ticket==generation){requested=paths;status=String::fromUTF8(e.what());}
+            ScopedLock lock(ui);
+            if(ticket!=generation)return;
+            requested=paths;recallPending=false;
+            String reason=String::fromUTF8(e.what());
+            if(french){
+                if(reason=="Missing SFZ")reason=String::fromUTF8("SFZ introuvable");
+                else if(reason=="SFZ exceeds 16 MB")reason=String::fromUTF8("SFZ de plus de 16 Mo");
+                else if(reason.startsWith("Cannot read "))reason=String::fromUTF8("Échantillon illisible : ")+reason.substring(12);
+            }
+            status=reason;
+            if(layer<4){
+                const auto name=isSfzReference(wanted[layer])?File(wanted[layer]).getFileName():wanted[layer];
+                status=String(french?"Couche ":"Layer ")+String::charToString('A'+layer)+" / "+name+" / "+reason;
+            }
         }
     });
  }
  void apply(const Recall& state){
-    settings=state.settings;pattern=state.pattern;mix=state.mix;french=state.french;publish();
+    settings=state.settings;pattern=state.pattern;mix=state.mix;publish();
     for(int i=0;i<Count;i++)params[i]->setValueNotifyingHost(state.values[i]);
     for(int i=0;i<2;i++)xy[i]->setValueNotifyingHost(state.xy[i]);
  }
@@ -272,7 +341,7 @@ public:
  void setStateInformation(const void* data,int bytes)override{readState(data,bytes,false);}
  void readState(const void* data,int bytes,bool preset){
     ScopedLock lock(ui);
-    if(preset)status="Invalid preset";
+    if(status!="LOADING")status=preset?"Invalid preset":"Invalid session";
     auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("Reborn"))return;
     Settings s;std::istringstream in(x->getStringAttribute("options").toStdString());
     in>>s.filter>>s.shape>>s.curve>>s.voices>>s.mode>>s.legato>>s.loop>>s.reverse>>s.mute>>s.routes;
@@ -294,17 +363,17 @@ public:
     auto bounded=[](double v,double lo,double hi){return float(std::isfinite(v)?jlimit(lo,hi,v):lo);};
     for(int i=0;i<Count;i++)
         state->values[i]=bounded(x->getDoubleAttribute("p"+String(i),params[i]->getDefaultValue()),0,1);
-    state->french=preset?french:x->getBoolAttribute("fr",true);
+    state->french=x->getBoolAttribute("fr",true);
     state->mix.morph=x->getBoolAttribute("morph");
     state->xy[0]=bounded(x->getDoubleAttribute("x",.5),0,1);
     state->xy[1]=bounded(x->getDoubleAttribute("y",.5),0,1);
     Paths wanted{x->getStringAttribute("bank")};
     int index=0;
-    StringArray stars;
+    if(!preset)state->catalogue.emplace();
     for(auto* c:x->getChildIterator()){
         auto path=c->getStringAttribute("path");
-        if(c->hasTagName("fav"))stars.addIfNotAlreadyThere(path);
-        if(!preset&&c->hasTagName("file")&&File::isAbsolutePath(path))library.addIfNotAlreadyThere(path);
+        if(!preset&&c->hasTagName("fav"))state->catalogue->stars.addIfNotAlreadyThere(path);
+        if(!preset&&c->hasTagName("file")&&isSfzReference(path))state->catalogue->files.addIfNotAlreadyThere(path);
         if(!c->hasTagName("layer"))continue;
         if(index>=4)return;
         wanted[index]=path;
@@ -317,9 +386,16 @@ public:
         ch.mute=c->getBoolAttribute("mute");ch.solo=c->getBoolAttribute("solo");
     }
     if(wanted[0].isEmpty()||(index!=0&&index!=4))return;
-    for(auto& path:wanted)if(path.isNotEmpty()&&!names.contains(path)&&
-        (!File::isAbsolutePath(path)||!path.endsWithIgnoreCase(".sfz")))return;
-    if(!preset){favs=stars;apply(*state);panic=true;state.reset();}
+    for(const auto& path:wanted){
+        if(path.isEmpty())continue;
+        if(!names.contains(path)&&!isSfzReference(path))return;
+        if(!preset)state->catalogue->files.addIfNotAlreadyThere(path);
+    }
+    if(!preset){
+        auto& catalogue=*state->catalogue;
+        for(int i=catalogue.stars.size();--i>=0;)
+            if(!catalogue.files.contains(catalogue.stars[i]))catalogue.stars.remove(i);
+    }
     loadSet(wanted,state);
  }
  bool hasEditor()const override{return true;}

@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.5, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.6, JUCE et C++17.
+
+## Bibliothèque SFZ et rappel de session — version 0.7.6
+
+Déposer plusieurs fichiers SFZ pour les ajouter à la bibliothèque. Le premier se charge sur A ou sur la couche sélectionnée dans **Couches 06**. Si deux banques portent le même nom, leur dossier apparaît sous le titre. Saisir une partie du nom ou du chemin pour les retrouver. La recherche, la catégorie et le filtre des favoris peuvent être combinés. Les flèches parcourent les résultats de cette liste et l’étoile de la carte agit sur la couche affichée.
+
+À la réouverture d’une session, l’instrument retrouve l’ordre de sa bibliothèque, ses favoris, sa langue et ses quatre couches. Une référence inactive peut rester dans la liste même si son disque est débranché. Si la lecture d’une banque nécessaire échoue, l’instrument indique la couche et le fichier concernés. Le son et les réglages précédents restent disponibles. Rebrancher le disque ou rétablir le chemin indiqué, puis rappeler la session.
+
+Un preset `.reborn` rappelle les banques et les réglages de jeu en conservant la bibliothèque, les favoris et la langue de la session en cours. Les banques du preset s’ajoutent à la liste si nécessaire.
 
 ## Enveloppe et filtre dans Lecture 01 — version 0.7.5
 

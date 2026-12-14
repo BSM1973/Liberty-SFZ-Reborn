@@ -28,11 +28,10 @@
     badge(g,{1376,149,165,56},"MIDI    07",tab==6);
     badge(g,{1560,155,128,44},tr("Français","French"),p.french);
     badge(g,{1694,155,122,44},"English",!p.french);
+    if(p.french || tab==5)title({1515,260,250,37},"INSTRUMENT "+letter(libraryLayer()));
     if(!p.french)return;
     title({79,263,221,35},tr("BIBLIOTHÈQUE",""));
-    if(!category)badge(g,{44,387,315,44},tr("Toutes les catégories",""));
     badge(g,{44,943,315,51},tr("+ Ajouter des SFZ",""),true);
-    title({1515,260,250,37},"INSTRUMENT A");
     title({1514,513,251,36},"MACROS DE JEU");
     title({1498,965,292,35},"MACROS GLOBALES",16);
     title({76,1044,254,31},"CLAVIER MIDI");

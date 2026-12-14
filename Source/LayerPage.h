@@ -112,9 +112,14 @@
         auto& ch=p.mix.layer[i];
         if(x<480)target=i;
         else if(x<750){
-            target=i;StringArray list;
-            for(int j=0;j<p.library.size();j++)list.add(p.label(j));
-            menu(list,[this,i](int j){stop(preview);p.load(p.library[j],i);});
+            target=i;
+            const auto paths=p.library;
+            StringArray list;
+            for(int j=0;j<paths.size();++j)
+                list.add(j<names.size()?p.label(j):p.label(j)+"  /  "+librarySubtitle(j));
+            menu(list,[this,i,paths](int j){
+                if(p.library.contains(paths[j])){stop(preview);p.load(paths[j],i);}
+            },{483,top,259,48},paths.indexOf(p.paths[i]));
         }else if(at(1272,top,42,48))ch.mute=!ch.mute;
         else if(at(1321,top,42,48))ch.solo=!ch.solo;
         else if(i&&at(1371,top,42,48)){ch=Layer{};p.load({},i);}
