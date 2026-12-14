@@ -18,6 +18,8 @@ struct EditorTest {
     static bool libraryBrowser(const File& previews);
     static bool librarySearch(const File& previews);
     static bool libraryHostChanges(const File& examples);
+    static bool portablePreset(const File& examples);
+    static bool portableExample(const File& examples,const File& destination);
     static bool keyboardPanel(const File& previews);
     static bool regionSource(const File& examples,const File& previews);
     static bool loopOverview(const File& examples,const File& previews);
@@ -253,6 +255,8 @@ static bool stereoSpectrum() {
 #include "LibraryUI.h"
 #include "LibrarySearchUI.h"
 #include "LibraryHostChanges.h"
+#include "PortablePreset.h"
+#include "PortableExample.h"
 #include "KeyboardMidi.h"
 #include "KeyboardUI.h"
 #include "MacroRecall.h"
@@ -276,6 +280,8 @@ int main(int argc,char** argv){
 #endif
     if(argc==4 && String(argv[1])=="--region-source")
         return EditorTest::regionSource(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
+    if(argc==4 && String(argv[1])=="--portable-example")
+        return EditorTest::portableExample(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--loop-overview")
         return EditorTest::loopOverview(File(String::fromUTF8(argv[2])),File(String::fromUTF8(argv[3]))) ? 0 : 1;
     if(argc==4 && String(argv[1])=="--region-browser")
@@ -303,6 +309,8 @@ int main(int argc,char** argv){
         return EditorTest::librarySearch(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--library-host-changes")
         return EditorTest::libraryHostChanges(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--portable-preset")
+        return EditorTest::portablePreset(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--sample-lab")
         return EditorTest::sampleLab(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--performance")

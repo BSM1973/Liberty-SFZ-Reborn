@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.15, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.16, JUCE et C++17.
+
+## Déplacer un preset avec ses banques SFZ — version 0.7.16
+
+Pour transporter un son, réunir les fichiers SFZ, leurs échantillons et leurs éventuels fichiers de mapping sous un dossier commun. Dans **Couches 06**, enregistrer le preset `.reborn` dans ce dossier ou dans un sous-dossier `Presets`. Copier ensuite le dossier complet sur le disque de destination en gardant la même organisation.
+
+À l’ouverture du preset, l’instrument utilise en priorité les SFZ de la copie, même si les originaux sont encore accessibles. Il conserve aussi le chemin d’origine pour retrouver une banque partagée qui n’a pas été copiée. Un preset antérieur à la 0.7.16 peut être ouvert à son ancien emplacement puis enregistré à nouveau pour bénéficier de ces références relatives. Les sessions de la station audio continuent d’utiliser leurs chemins enregistrés.
+
+Le kit **Liberty-SFZ-Reborn-Portable-Example** du build comprend un preset et ses échantillons. Extraire l’archive, déposer **Presets/Glass Split.reborn** sur le plugin, puis jouer de part et d’autre du do central (note MIDI 60). La couche A joue GlassKeys sous cette note. La couche B alterne deux prises à partir du do central. Le bouton **Ouvrir** de la page **Couches** permet aussi de charger ce preset.
 
 ## Retrouver un instrument et conserver sa bibliothèque — version 0.7.15
 
@@ -158,7 +166,7 @@ Les notes générées alimentent les quatre couches en interne. Le plugin ne tra
 2. Glisser les valeurs vers le haut ou vers le bas. Maj affine le mouvement et le double-clic rétablit la valeur initiale. **Bas** et **Haut** sont inclusifs. Par exemple, pour séparer basse et piano, régler le haut de A sur B3 et le bas de B sur C4. Les touches de sélection restent utilisables en dehors de la plage.
 3. Ajuster le niveau, le panoramique et l’accordage (100 cents par demi-ton). M coupe la couche et S l’écoute en solo. Les voix inaudibles continuent à jouer pour permettre les transitions sur les notes tenues.
 4. Activer le pad XY ou glisser directement sur sa surface. A et B occupent les coins supérieurs, C et D les coins inférieurs. La pondération à puissance constante place chaque couche à 50 % au centre. Un coin vide produit du silence. Les deux axes Morph X et Morph Y sont automatisables. Désactiver le morphing pour superposer les sons à leurs niveaux de mixage.
-5. Enregistrer un fichier **.reborn** puis choisir **Ouvrir** pour le rappeler. Il référence les SFZ par chemin absolu et ne contient ni la bibliothèque ni les favoris. Si une nouvelle banque est introuvable, la combinaison précédente reste disponible. Attendre la fin du chargement. Les sessions DAW conservent aussi la bibliothèque, les favoris et la langue. Les anciens projets à un seul instrument sont affectés à A.
+5. Enregistrer un fichier **.reborn** puis choisir **Ouvrir** pour le rappeler. Le preset référence les SFZ des couches et conserve leurs réglages. Si une banque est introuvable, la combinaison précédente reste disponible. Attendre la fin du chargement. Les sessions DAW conservent aussi la bibliothèque, les favoris et la langue. Les anciens projets à un seul instrument sont affectés à A.
 
 Le français est sélectionné à la première ouverture. Le sélecteur Français / English est en haut à droite. Les noms d’instruments, certaines inscriptions de la façade d’origine, les noms de paramètres exposés à la DAW et les diagnostics techniques peuvent rester en anglais. La forme d’onde, le moniteur de streaming et l’affichage des articulations correspondent à A. La limite de polyphonie et le budget de mémoire sont appliqués par couche.
 

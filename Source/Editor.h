@@ -62,11 +62,19 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         safe->importReferences(paths,layer);
     });
  }
+ static bool isPresetDrop(const StringArray& files){
+    return files.size()==1 && File::isAbsolutePath(files[0]) && files[0].endsWithIgnoreCase(".reborn");
+ }
  bool isInterestedInFileDrag(const StringArray& files)override{
+    if(isPresetDrop(files))return true;
     for(auto& path:files)if(path.endsWithIgnoreCase(".sfz"))return true;
     return false;
  }
  void filesDropped(const StringArray& files,int,int)override{
+    if(isPresetDrop(files)){
+        openPresetFile(File(files[0]));
+        return;
+    }
     ScopedLock guard(p.ui);
     importReferences(files,libraryLayer());
  }

@@ -12,6 +12,12 @@
     stopPreview();
     p.load(path,tab==5?target:0);
  }
+ void openPresetFile(const File& file){
+    if(p.loadPreset(file)){
+        ScopedLock guard(p.ui);
+        stopPreview();
+    }
+ }
  void presetFile(bool save){
     if(p.status=="LOADING")return;
     chooser=std::make_unique<FileChooser>(save?tr("Enregistrer le preset","Save preset"):tr("Ouvrir un preset","Open preset"),
@@ -21,18 +27,18 @@
     chooser->launchAsync(flags,[safe=Component::SafePointer<Editor>(this),save](const FileChooser& fc){
         if(!safe||fc.getResult()==File{})return;
         auto& proc=safe->p;
-        ScopedLock guard(proc.ui);
-        auto file=fc.getResult();MemoryBlock block;
+        auto file=fc.getResult();
         if(save){
             if(!file.hasFileExtension("reborn")){
                 file=file.withFileExtension("reborn");
-                if(file.exists()){proc.status=safe->tr("Fichier existant, choisir un autre nom","File already exists");return;}
+                if(file.exists()){
+                    ScopedLock guard(proc.ui);
+                    proc.status=safe->tr("Fichier existant, choisir un autre nom","File already exists");
+                    return;
+                }
             }
-            proc.writeState(block,true);
-            proc.status=file.replaceWithData(block.getData(),block.getSize())?safe->tr("Preset enregistré","Preset saved"):safe->tr("Échec de l’écriture","Write failed");
-        }else if(file.getSize()>0&&file.getSize()<4000000&&file.loadFileAsData(block)){
-            safe->stopPreview();proc.readState(block.getData(),int(block.getSize()),true);
-        }else proc.status=safe->tr("Preset illisible","Cannot read preset");
+            proc.savePreset(file);
+        }else safe->openPresetFile(file);
     });
  }
  static constexpr int cols[5]={752,841,934,1045,1151};

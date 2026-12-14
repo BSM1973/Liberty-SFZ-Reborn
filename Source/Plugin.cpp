@@ -1,6 +1,7 @@
 #include "Preprocess.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
+#include "PresetPaths.h"
 #include "Layers.h"
 #include "Audition.h"
 #include "MidiTools.h"
@@ -577,17 +578,77 @@ public:
     ioStatus.finishBlock(n,lastMidiFrame,lastAudioFrame);
     publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;midi.clear();
  }
+ static bool writePresetFile(const File& file,const MemoryBlock& block){
+    if(file==File{} || file.isDirectory())return false;
+    TemporaryFile temporary(file,TemporaryFile::useHiddenFile);
+    {
+        FileOutputStream stream(temporary.getFile());
+        if(!stream.openedOk() || !stream.write(block.getData(),block.getSize()))return false;
+        stream.flush();
+        if(stream.getStatus().failed())return false;
+    }
+    return temporary.getFile().getSize()==int64(block.getSize())
+        && temporary.overwriteTargetFileWithTemporary();
+ }
+ bool savePreset(const File& file){
+    MemoryBlock block;
+    int ticket;
+    {
+        ScopedLock guard(ui);
+        if(status=="LOADING")return false;
+        ticket=generation.load();
+        writeState(block,true,file);
+    }
+    const bool saved=writePresetFile(file,block);
+    ScopedLock guard(ui);
+    if(ticket==generation)
+        status=saved?(french?String::fromUTF8("Preset enregistré"):String("Preset saved"))
+                    :(french?String::fromUTF8("Échec de l’écriture"):String("Write failed"));
+    return saved;
+ }
+ // File I/O stays outside ui. Opening a second preset or requesting another
+ // bank/session in the meantime supersedes the older file read.
+ struct PresetOpen {
+    File file;
+    std::uint64_t serial;
+    int bankGeneration;
+ };
+ std::uint64_t presetOpenSerial=0; // Guarded by ui.
+ PresetOpen beginPresetOpen(const File& file){
+    ScopedLock guard(ui);
+    return {file,++presetOpenSerial,generation.load()};
+ }
+ bool presetOpenCurrent(const PresetOpen& opening)const{
+    return opening.serial==presetOpenSerial && opening.bankGeneration==generation.load();
+ }
+ bool loadPreset(const File& file){
+    const auto opening=beginPresetOpen(file);
+    FileInputStream stream(file);
+    const auto size=stream.openedOk()?stream.getTotalLength():0;
+    MemoryBlock block;
+    if(size<=0 || size>=4000000
+       || stream.readIntoMemoryBlock(block,int(size))!=size_t(size)){
+        ScopedLock guard(ui);
+        if(presetOpenCurrent(opening) && status!="LOADING")status=french?"Preset illisible":"Cannot read preset";
+        return false;
+    }
+    return readState(block.getData(),int(block.getSize()),true,&opening);
+ }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
- void writeState(MemoryBlock& dest,bool preset){
+ void writeState(MemoryBlock& dest,bool preset,const File& presetFile={}){
     ScopedLock guard(ui);XmlElement x("Reborn");
+    const bool portable=preset && presetFile!=File{};
     x.setAttribute("bank",paths[0]);
+    if(portable)PresetPaths::writeHint(x,paths[0],presetFile);
     x.setAttribute("midi",String(pattern.serialise()));
     x.setAttribute("fr",int(french));x.setAttribute("morph",int(mix.morph));
     x.setAttribute("fxv",1);
     x.setAttribute("x",double(xy[0]->getValue()));x.setAttribute("y",double(xy[1]->getValue()));
     for(int i=0;i<4;i++){
         auto* el=x.createNewChildElement("layer");const auto& ch=mix.layer[i];
-        el->setAttribute("path",paths[i]);el->setAttribute("low",ch.lo);el->setAttribute("high",ch.hi);
+        el->setAttribute("path",paths[i]);
+        if(portable)PresetPaths::writeHint(*el,paths[i],presetFile);
+        el->setAttribute("low",ch.lo);el->setAttribute("high",ch.hi);
         el->setAttribute("db",double(ch.db));el->setAttribute("pan",double(ch.pan));el->setAttribute("cents",double(ch.cents));
         el->setAttribute("mute",int(ch.mute));el->setAttribute("solo",int(ch.solo));
     }
@@ -614,10 +675,11 @@ public:
     x.setAttribute("options",String(o.str()));copyXmlToBinary(x,dest);
  }
  void setStateInformation(const void* data,int bytes)override{readState(data,bytes,false);}
- void readState(const void* data,int bytes,bool preset){
+ bool readState(const void* data,int bytes,bool preset,const PresetOpen* opening=nullptr){
     ScopedLock lock(ui);
+    if(opening && !presetOpenCurrent(*opening))return false;
     if(status!="LOADING")status=preset?"Invalid preset":"Invalid session";
-    auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("Reborn"))return;
+    auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("Reborn"))return false;
     Settings s;std::istringstream in(x->getStringAttribute("options").toStdString());
     in>>s.filter>>s.shape>>s.curve>>s.voices>>s.mode>>s.legato>>s.loop>>s.reverse>>s.mute>>s.routes;
     const bool extended=x->getIntAttribute("fxv",0)>=1;
@@ -625,27 +687,27 @@ public:
     bool seen[FxCount]{};
     for(int i=0;i<count;i++){
         int id=0;bool enabled=false;in>>id>>enabled;
-        if(!in||!isPositiveAndBelow(id,extended?FxCount:3)||seen[id])return;
+        if(!in||!isPositiveAndBelow(id,extended?FxCount:3)||seen[id])return false;
         s.order[i]=id;if(extended)s.fx[id]=enabled;else s.fx[i]=enabled;seen[id]=true;
     }
     for(auto& r:s.route){
         in>>r.src>>r.dst>>r.amount>>r.active;
-        if(!isPositiveAndBelow(r.src,4)||!isPositiveAndBelow(r.dst,5)||r.amount < -100||r.amount>100)return;
+        if(!isPositiveAndBelow(r.src,4)||!isPositiveAndBelow(r.dst,5)||r.amount < -100||r.amount>100)return false;
     }
-    if(!in||!isPositiveAndBelow(s.routes,5)||s.voices<1||s.voices>64||!isPositiveAndBelow(s.filter,4)||!isPositiveAndBelow(s.curve,4)||!isPositiveAndBelow(s.shape,4)||!isPositiveAndBelow(s.mode,3))return;
+    if(!in||!isPositiveAndBelow(s.routes,5)||s.voices<1||s.voices>64||!isPositiveAndBelow(s.filter,4)||!isPositiveAndBelow(s.curve,4)||!isPositiveAndBelow(s.shape,4)||!isPositiveAndBelow(s.mode,3))return false;
     auto state=std::make_shared<Recall>();state->settings=s;
-    if(x->hasAttribute("midi")&&!state->pattern.parse(x->getStringAttribute("midi").toStdString()))return;
+    if(x->hasAttribute("midi")&&!state->pattern.parse(x->getStringAttribute("midi").toStdString()))return false;
     auto bounded=[](double v,double lo,double hi){return float(std::isfinite(v)?jlimit(lo,hi,v):lo);};
     for(int i=0;i<Count;i++)
         state->values[i]=bounded(x->getDoubleAttribute("p"+String(i),params[i]->getDefaultValue()),0,1);
     if(const auto* banks=x->getChildByName("macroBanks")){
         const auto active=banks->getStringAttribute("active");
-        if(active!="A" && active!="B")return;
+        if(active!="A" && active!="B")return false;
         state->macroBanks.active=(active=="B"?1:0);
         state->macroBanks.hasAlternate=true;
         for(int id=Character;id<=Texture;++id){
             const auto v=banks->getDoubleAttribute(specs[id].name,-1.);
-            if(!std::isfinite(v) || v<0 || v>1)return;
+            if(!std::isfinite(v) || v<0 || v>1)return false;
             state->macroBanks.inactive[id-Character]=float(v);
         }
     }
@@ -654,6 +716,7 @@ public:
     state->xy[0]=bounded(x->getDoubleAttribute("x",.5),0,1);
     state->xy[1]=bounded(x->getDoubleAttribute("y",.5),0,1);
     Paths wanted{x->getStringAttribute("bank")};
+    std::array<const XmlElement*,4> references{x.get()};
     int index=0;
     if(!preset)state->catalogue.emplace();
     for(auto* c:x->getChildIterator()){
@@ -661,7 +724,8 @@ public:
         if(!preset&&c->hasTagName("fav"))state->catalogue->stars.addIfNotAlreadyThere(path);
         if(!preset&&c->hasTagName("file")&&isSfzReference(path))state->catalogue->files.addIfNotAlreadyThere(path);
         if(!c->hasTagName("layer"))continue;
-        if(index>=4)return;
+        if(index>=4)return false;
+        references[index]=c;
         wanted[index]=path;
         auto& ch=state->mix.layer[index++];
         ch.lo=jlimit(0,127,c->getIntAttribute("low"));
@@ -671,10 +735,41 @@ public:
         ch.cents=bounded(c->getDoubleAttribute("cents"),-2400,2400);
         ch.mute=c->getBoolAttribute("mute");ch.solo=c->getBoolAttribute("solo");
     }
-    if(wanted[0].isEmpty()||(index!=0&&index!=4))return;
+    if(index!=0 && index!=4)return false;
+    int missingLayer=-1;
+    if(opening){
+        const auto resident=paths;
+        // A preset and its banks can live on a removable or network volume.
+        // Resolve its references without blocking the editor or host state reads.
+        ScopedUnlock allowStateReads(ui);
+        for(int i=0;i<std::max(1,index);++i){
+            const auto candidate=PresetPaths::resolve(*references[i],wanted[i],opening->file);
+            if(!candidate)return false;
+            wanted[i]=*candidate;
+            const auto& path=wanted[i];
+            if(path.isEmpty() || names.contains(path))continue;
+            if(!path.endsWithIgnoreCase(".sfz"))return false;
+            // Changed banks are opened by the load worker. An unchanged bank
+            // would be reused from RAM, even if its file has disappeared.
+            if(!PresetPaths::nativeAbsoluteSfz(path) || (path==resident[i] && !File(path).existsAsFile())){
+                missingLayer=i;
+                break;
+            }
+        }
+    }
+    if(opening && !presetOpenCurrent(*opening))return false;
+    if(missingLayer>=0){
+        if(status!="LOADING"){
+            const auto name=wanted[missingLayer].replaceCharacter('\\','/').fromLastOccurrenceOf("/",false,false);
+            status=String(french?"Couche ":"Layer ")+String::charToString('A'+missingLayer)+" / "
+                  +name+" / "+(french?"SFZ introuvable":"Missing SFZ");
+        }
+        return false;
+    }
+    if(wanted[0].isEmpty())return false;
     for(const auto& path:wanted){
         if(path.isEmpty())continue;
-        if(!names.contains(path)&&!isSfzReference(path))return;
+        if(!names.contains(path)&&!isSfzReference(path))return false;
         if(!preset)state->catalogue->files.addIfNotAlreadyThere(path);
     }
     if(!preset){
@@ -683,6 +778,7 @@ public:
             if(!catalogue.files.contains(catalogue.stars[i]))catalogue.stars.remove(i);
     }
     loadSet(wanted,state);
+    return true;
  }
  bool hasEditor()const override{return true;}
  AudioProcessorEditor* createEditor()override;
