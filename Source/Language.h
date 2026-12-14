@@ -41,7 +41,7 @@
     title({658,70,492,31},tr("Réinventez votre son.",""),21);
     if(tab<=1){
         title({439,250,492,33},p.selected<5?tr("MOTEUR  /  DÉMONSTRATION",""):"MOTEUR  /  SFZ",16);
-        title({1281,311,148,34},"01  /  ONDE",16);
+        if(!zoom)title({1281,311,148,34},"01  /  ONDE",16);
         if(!p.selected)title({420,335,665,31},tr("Piano feutré, doux et évolutif.",""),19);
         if(!zoom&&tab==0)title({983,750,171,38},"FILTRE");
         if(!zoom&&tab==1)title({450,750,510,38},tr("ÉDITION DE L’ÉCHANTILLON",""));

@@ -1,6 +1,12 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.1, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.2, JUCE et C++17.
+
+## Forme d’onde dans Lecture et Échantillon 02 — version 0.7.2
+
+Jouer une note pour afficher sa région SFZ. Chaque barre de la forme d’onde montre la crête la plus forte des canaux gauche et droit sur cette portion de la région. Les bornes `offset` et `end` du SFZ définissent le début et la fin de l’axe. Les poignées, le curseur de lecture et les marqueurs des grains utilisent ce même axe. Le bouton d’agrandissement conserve la sélection. Glisser les poignées puis rejouer la note pour entendre la découpe.
+
+Pour un fichier en streaming, l’analyse décode la région en arrière-plan avec son propre lecteur. Le pourcentage indique la progression. On peut jouer pendant l’analyse. Le lecteur garde en mémoire jusqu’à douze formes d’onde pendant la consultation de la banque.
 
 ## Rack d’effets en version 0.7.1
 
@@ -98,7 +104,7 @@ La version 0.2.0 ajoute les fonctions suivantes.
 
 ### Streaming disque
 
-Au-delà de 131 072 trames par fichier, le lecteur garde en mémoire les 8 193 premières et les 8 192 dernières trames. Un cache de 24 Mio par banque utilisant le streaming contient trois pages stéréo par tête de lecture, pour deux têtes par voix, avec au plus 64 fichiers ouverts par le décodeur. La forme d’onde des fichiers longs montre uniquement le début et la fin. Les voix inactives sont exclues de la boucle de mixage par échantillon.
+Au-delà de 131 072 trames par fichier, le lecteur garde en mémoire les 8 193 premières et les 8 192 dernières trames. Un cache de 24 Mio par banque utilisant le streaming contient trois pages stéréo par tête de lecture, pour deux têtes par voix, avec au plus 64 fichiers ouverts par le décodeur. Les voix inactives sont exclues de la boucle de mixage par échantillon.
 
 Les accès au disque passent par un fil séparé. En temps réel, une page en retard entraîne un silence pour la voix concernée. GAPS compte les trames de voix manquantes et ERR les erreurs de lecture. Les sauts, les boucles internes et les fortes transpositions peuvent demander des pages non préchargées. Lorsqu’un hôte signale un export hors temps réel, le rendu attend les pages. Les indicateurs repartent de zéro au chargement suivant.
 

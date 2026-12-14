@@ -5,6 +5,7 @@
 #include "MidiTools.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
+#include "WaveformPreview.h"
 using namespace juce;
 namespace reborn {
 const StringArray names{"Aurora Felt","Glass Atlas","Nocturne Air","Signal Bloom","Sub Meridian"};
@@ -35,6 +36,7 @@ public:
  MidiKeyboardState keys;
  StringArray library=names,favs;
  int selected=0;
+ std::uint64_t waveformRevision=0;
  String status="READY";
  std::atomic<int> currentSwitch{-1},zone{0},generation{0};
  struct Marker {
@@ -42,14 +44,16 @@ public:
  };
  Marker grainMarkers[16];
  std::atomic<int> grainCount{0};
- void publishGrains(){
+ void publishPlayhead(){
+    const auto& region=engine.bank.zones[engine.region];
+    const auto range=region.sourceRange(engine.bank.samples[region.sample].size());
+    position=range.proportion(engine.cursorFrame);
     int n=0;
     for(const auto& v:engine.voice){
         if(!v.granular||v.key<0||v.region!=engine.region)continue;
-        int length=engine.bank.samples[engine.bank.zones[v.region].sample].size();
         for(const auto& g:v.grains.head){
             auto& marker=grainMarkers[n++];
-            marker.pos.store(float(g.pos/length),std::memory_order_relaxed);
+            marker.pos.store(range.proportion(g.pos),std::memory_order_relaxed);
             marker.pan.store(float(g.pan),std::memory_order_relaxed);
             marker.power.store(float(g.weight*v.env),std::memory_order_relaxed);
         }
@@ -126,6 +130,7 @@ public:
                     part(0,stream?page+1:n,s.l,s.r);
                     if(stream){
                         part(n-page,page,s.tailL,s.tailR);
+                        s.streamPath=f.getFullPathName().toStdString();
                         s.frames=n;s.file=int(disk->files.size());disk->files.push_back(f);
                     }
                     return s;
@@ -154,6 +159,7 @@ public:
             paths=wanted;selected=library.indexOf(paths[0]);
             {
                 ScopedLock audio(getCallbackLock());
+                if(previous[0]!=wanted[0])++waveformRevision;
                 for(int i=0;i<4;i++){
                     if(previous[i]!=wanted[i])std::swap(rack.part[i].bank,next[i]);
                     if(recall||previous[i]!=wanted[i])rack.part[i].reset();
@@ -226,7 +232,7 @@ public:
     }
     render(n);
     if (n > 0) outputTap.push(out.getReadPointer(0),out.getReadPointer(1),n);
-    publishGrains();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;position=float(engine.cursor);midi.clear();
+    publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset){

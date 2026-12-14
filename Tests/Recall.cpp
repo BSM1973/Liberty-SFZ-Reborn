@@ -9,8 +9,9 @@ struct TestClock final:juce::AudioPlayHead {
         PositionInfo info;info.setBpm(150.);info.setPpqPosition(ppq);info.setIsPlaying(running);return info;
     }
 };
-#define FX_EXPECT(condition) do { if (!(condition)) { std::cerr << "FX control at line " << __LINE__ << ": " #condition << '\n'; return false; } } while (false)
+#define UI_EXPECT(condition) do { if (!(condition)) { std::cerr << __FILE__ << ':' << __LINE__ << ": " #condition << '\n'; return false; } } while (false)
 struct EditorTest {
+    static bool sampleLab(const File& previews);
     static bool screenshot(Editor& editor,const File& dir,const String& name) {
         if (dir == File{}) return true;
         if (dir.createDirectory().failed()) return false;
@@ -19,47 +20,48 @@ struct EditorTest {
         if (!stream.openedOk() || !stream.setPosition(0) || stream.truncate().failed()) return false;
         return PNGImageFormat().writeImageToStream(image,stream);
     }
+    static void gesture(Editor& editor,Point<int> start,Point<int> end,int clicks=1) {
+        const auto time=juce::Time::getCurrentTime();
+        const auto down=start.toFloat()*editor.scale();
+        const auto moved=end.toFloat()*editor.scale();
+        auto event=[&](Point<float> pt,bool dragging) {
+            return MouseEvent(Desktop::getInstance().getMainMouseSource(),pt,ModifierKeys::leftButtonModifier,
+                              1,0,0,0,0,&editor,&editor,time,down,time,clicks,dragging);
+        };
+        editor.mouseDown(event(down,false));
+        if (start!=end) editor.mouseDrag(event(moved,true));
+        editor.mouseUp(event(moved,start!=end));
+    }
     static bool fx(const File& previews) {
         Plugin proc;
         proc.prepareToPlay(48000,512);
         Editor editor(proc);
         editor.setSize(1866,1252);
-        auto mouse=[&](Point<int> start,Point<int> end,int clicks=1) {
-            const auto time=juce::Time::getCurrentTime();
-            const auto down=start.toFloat()*editor.scale();
-            const auto moved=end.toFloat()*editor.scale();
-            auto event=[&](Point<float> pt,bool dragging) {
-                return MouseEvent(Desktop::getInstance().getMainMouseSource(),pt,ModifierKeys::leftButtonModifier,
-                                  1,0,0,0,0,&editor,&editor,time,down,time,clicks,dragging);
-            };
-            editor.mouseDown(event(down,false));
-            if (start!=end) editor.mouseDrag(event(moved,true));
-            editor.mouseUp(event(moved,start!=end));
-        };
-        auto click=[&](Point<int> point){mouse(point,point);};
+        auto mouse=[&](Point<int> a,Point<int> b,int clicks=1){gesture(editor,a,b,clicks);};
+        auto click=[&](Point<int> point){gesture(editor,point,point);};
         click({1040,176});
-        FX_EXPECT(editor.tab==4 && editor.fxSelected==-1);
-        FX_EXPECT(screenshot(editor,previews,"FX-01-Francais"));
+        UI_EXPECT(editor.tab==4 && editor.fxSelected==-1);
+        UI_EXPECT(screenshot(editor,previews,"FX-01-Francais"));
         click({1750,177});
-        FX_EXPECT(!proc.french && editor.effects[FxCompressor]=="Compressor");
-        FX_EXPECT(screenshot(editor,previews,"FX-02-English"));
+        UI_EXPECT(!proc.french && editor.effects[FxCompressor]=="Compressor");
+        UI_EXPECT(screenshot(editor,previews,"FX-02-English"));
         click(editor.cardPower(1).getCentre());
-        FX_EXPECT(proc.published.fx[FxDelay]);
+        UI_EXPECT(proc.published.fx[FxDelay]);
         click(editor.cardMove(2,1).getCentre());
-        FX_EXPECT(editor.fxPage==1 && proc.published.order[3]==FxReverb && proc.published.order[2]==FxEq);
+        UI_EXPECT(editor.fxPage==1 && proc.published.order[3]==FxReverb && proc.published.order[2]==FxEq);
         click(editor.cardMove(0,-1).getCentre());
-        FX_EXPECT(editor.fxPage==0 && proc.published.order[3]==FxEq);
+        UI_EXPECT(editor.fxPage==0 && proc.published.order[3]==FxEq);
         click(editor.pageMove(1).getCentre());
         click(editor.cardName(0).getCentre());
-        FX_EXPECT(editor.fxSelected==FxEq);
+        UI_EXPECT(editor.fxSelected==FxEq);
         click(editor.detailPower().getCentre());
-        FX_EXPECT(proc.published.fx[FxEq]);
+        UI_EXPECT(proc.published.fx[FxEq]);
         const auto graph=editor.spectrumBox();
         const int x=editor.bandX(3), top=graph.getY()+graph.getHeight()/4;
         mouse({x,graph.getCentreY()},{x,top});
-        FX_EXPECT(std::abs(editor.val(EqGain3)-6)<=.2 && editor.drag==-1);
+        UI_EXPECT(std::abs(editor.val(EqGain3)-6)<=.2 && editor.drag==-1);
         mouse({x,top},{x,top},2);
-        FX_EXPECT(editor.val(EqGain3)==0);
+        UI_EXPECT(editor.val(EqGain3)==0);
         mouse({editor.bandX(1),graph.getCentreY()},{editor.bandX(1),top});
         mouse({editor.bandX(5),graph.getCentreY()},{editor.bandX(5),graph.getCentreY()+30});
         click({1610,176});
@@ -72,18 +74,18 @@ struct EditorTest {
             proc.processBlock(audio,notes);
             editor.spectrum.update(proc.outputTap,block*11.);
         }
-        FX_EXPECT(*std::max_element(editor.spectrum.levels.begin(),editor.spectrum.levels.end())>-65);
-        FX_EXPECT(screenshot(editor,previews,"FX-03-Egaliseur"));
+        UI_EXPECT(*std::max_element(editor.spectrum.levels.begin(),editor.spectrum.levels.end())>-65);
+        UI_EXPECT(screenshot(editor,previews,"FX-03-Egaliseur"));
         click(editor.chainButton().getCentre());
         click(editor.pageMove(1).getCentre());
         click(editor.pageMove(1).getCentre());
-        FX_EXPECT(editor.fxPage==3);
+        UI_EXPECT(editor.fxPage==3);
         click(editor.cardName(0).getCentre());
-        FX_EXPECT(editor.fxSelected==FxCrusher);
+        UI_EXPECT(editor.fxSelected==FxCrusher);
         click(editor.chainButton().getCentre());
         click(editor.outputButton().getCentre());
         click(editor.detailPower().getCentre());
-        FX_EXPECT(editor.fxSelected==FxCount && editor.val(LimiterOn)==0);
+        UI_EXPECT(editor.fxSelected==FxCount && editor.val(LimiterOn)==0);
         return true;
     }
     static bool run(Plugin& proc){
@@ -145,11 +147,14 @@ static bool stereoSpectrum() {
     return *std::max_element(view.levels.begin(),view.levels.end())==-72;
 }
 }
+#include "SampleLab.h"
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
     CHECK(argc==2 || argc==3);
+    if(argc==3 && String(argv[1])=="--sample-lab")
+        return EditorTest::sampleLab(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     CHECK(legacyFx());
     CHECK(stereoSpectrum());
     CHECK(EditorTest::fx(argc==3?File(String::fromUTF8(argv[2])):File{}));

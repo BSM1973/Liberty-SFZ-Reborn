@@ -52,8 +52,8 @@ struct Engine {
  };
  std::array<KeyState,128> notes{};
  int last=-1,region=0;
- double cursor=0;
- void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursor=0;sustain=false;}
+ double cursorFrame=0;
+ void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursorFrame=0;sustain=false;}
  void prepare(double fs){
     sr=fs;fxProcessor.prepare(sr);reset();
  }
@@ -106,10 +106,9 @@ struct Engine {
         if(n<z.lo||n>z.hi||level<z.lv||level>z.hv)continue;
         if((z.sw>=0&&z.sw!=selection.sw)||(z.down>=0&&!notes[z.down].down)||(z.up>=0&&notes[z.up].down))continue;
         if(selection.random<z.lowRand||selection.random>=z.highRand)continue;
-        int len=bank.samples[z.sample].size();
-        int a=std::clamp(z.offset,0,len),b=z.end<0?len:std::min(len-1,z.end)+1;
-        if(b-a<2)continue;
-        int start=a+int(double(b-a)*cfg.p[Start]/100.),end=a+int(double(b-a)*cfg.p[End]/100.);
+        const auto range=z.sourceRange(bank.samples[z.sample].size());
+        int start=range.first+int(double(range.length())*cfg.p[Start]/100.);
+        int end=range.first+int(double(range.length())*cfg.p[End]/100.);
         if(end<=start+1)continue;
         if(first&&trigger==Trigger::attack){
             first=false;
@@ -231,7 +230,7 @@ struct Engine {
                 const double gainVoice=v.env*v.amp*fade;
                 y[0]+=output.l*gainVoice*(1-v.pan);
                 y[1]+=output.r*gainVoice*(1+v.pan);
-                if(v.region==region)cursor=v.pos/s.size();
+                if(v.region==region)cursorFrame=v.pos;
                 v.age+=1/sr;v.pos+=v.travel;
             }
             double left=filter(y[0],0,g,k);

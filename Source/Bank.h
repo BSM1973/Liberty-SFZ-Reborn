@@ -14,11 +14,19 @@ using std::string;
 constexpr double tau=6.283185307179586;
 struct Sample {
     std::vector<float> l,r,tailL,tailR;
+    string streamPath;
     double rate=44100;
     int file=-1,frames=0;
     int size()const{return file<0?int(l.size()):frames;}
 };
 enum class Trigger { attack, keyUp, release };
+struct FrameRange {
+    int first, limit;
+    int length() const { return limit-first; }
+    float proportion(double frame) const {
+        return length() > 0 ? float(std::clamp((frame-first)/length(),0.,1.)) : 0.f;
+    }
+};
 struct Region {
     int sw=-1,down=-1,up=-1,group=0,offBy=0;
     double lowRand=0,highRand=1;
@@ -29,6 +37,11 @@ struct Region {
     int sample=0,lo=0,hi=127,root=60,lv=0,hv=127,offset=0,end=-1,ls=0,le=-1;
     double tuning=0,gain=1,pan=0;
     bool loop=false,one=false,sustain=false;
+    FrameRange sourceRange(int frames) const {
+        const int first = std::clamp(offset,0,frames);
+        const int limit = end < 0 ? frames : std::min(frames-1,end)+1;
+        return {first,std::max(first,limit)};
+    }
 };
 struct Bank {
     std::vector<Sample> samples;

@@ -9,6 +9,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  int fxPage=0, fxSelected=-1;
  bool draggingEq=false;
  SpectrumView spectrum;
+ WaveformPreview wavePreview;
  float origin=0,startValue=0;
  bool favourites=false,zoom=false;
  std::vector<int> rows;
@@ -157,40 +158,69 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     g.setColour(c);g.strokePath(path,PathStrokeType(2.4f));
  }
+ Box waveBox()const{return zoom?Box(416,374,1008,565):Box(424,374,994,242);}
+ int waveX(double fraction)const{
+    const auto b=waveBox();
+    return b.getX()+29+roundToInt(jlimit(0.,1.,fraction)*(b.getWidth()-62));
+ }
+ float wavePercent(float x)const{return jlimit(0.f,100.f,100*(x-waveX(0))/(waveX(1)-waveX(0)));}
+ const WaveformPreview::Data& waveData(const Region& region) {
+    const auto& sample=p.engine.bank.samples[region.sample];
+    return wavePreview.select(p.waveformRevision,region.sample,sample,region.sourceRange(sample.size()));
+ }
  void waveform(Graphics& g){
-    auto& bank=p.engine.bank;
-    int z=jlimit(0,int(bank.zones.size())-1,p.zone.load());
-    auto& source=bank.samples[bank.zones[z].sample];auto& sample=source.l;
-    Box b=zoom?Box(416,309,1008,636):Box(424,374,994,242);
-    int x=b.getX()+29,w=b.getWidth()-62,y=b.getCentreY();
+    const auto& bank=p.engine.bank;
+    const int z=jlimit(0,int(bank.zones.size())-1,p.zone.load());
+    const auto& region=bank.zones[z];
+    const auto& source=bank.samples[region.sample];
+    const auto& overview=waveData(region);
+    const Box b=waveBox();
+    const int y=b.getCentreY();
+    if(zoom){
+        g.setColour(back);
+        g.fillRoundedRectangle(400.f,368.f,1041.f,642.f,12.f);
+        g.setColour(Colour(0xff34455d));g.drawRoundedRectangle(b.toFloat().expanded(1.f),5.f,1.4f);
+        for(int i=0;i<=4;i++)text(g,{waveX(i*.25)-34,b.getBottom()+8,68,30},String(i*25)+"%",16,white);
+    }
     fill(g,b,Colour(0xff101b2c));
     g.setColour(Colour(0xff22344b));
     for(int j=1;j<8;j++)g.drawVerticalLine(b.getX()+j*b.getWidth()/8,float(b.getY()),float(b.getBottom()));
     for(int j=1;j<5;j++)g.drawHorizontalLine(b.getY()+j*b.getHeight()/5,float(b.getX()),float(b.getRight()));
-    for(int i=0;i<238;i++){
-        float peak=0;
-        for(int j=0;j<48;j++){
-            auto pos=(size_t(i*48+j)*source.size())/(238*48);
-            if(pos<sample.size())peak=jmax(peak,std::abs(sample[pos]));
-            else if(pos+source.tailL.size()>=size_t(source.frames))
-                peak=jmax(peak,std::abs(source.tailL[pos+source.tailL.size()-source.frames]));
+    g.drawHorizontalLine(y,float(waveX(0)),float(waveX(1)));
+    const auto status=overview.status.load(std::memory_order_acquire);
+    if(status==WaveformPreview::Status::ready){
+        for(int i=0;i<WaveformPreview::columns;i++){
+            float t=(i+.5f)/WaveformPreview::columns;
+            float a=jmin(b.getHeight()*.42f,overview.peaks[i]*b.getHeight()*.58f);
+            if(a>0){
+                g.setColour(cyan.interpolatedWith(violet,t));
+                g.fillRect(float(waveX(t))-1.35f,y-a,2.7f,2*a);
+            }
         }
-        float a=jlimit(1.f,b.getHeight()*.42f,peak*b.getHeight()*.58f);
-        g.setColour(cyan.interpolatedWith(violet,i/238.f));g.fillRect(float(x+i*w/238),y-a,2.7f,2*a);
+    }else{
+        const String message=status==WaveformPreview::Status::reading ?
+            tr("Analyse de la forme d’onde","Reading waveform")+"   "+String(overview.percent.load())+" %" :
+            tr("Forme d’onde indisponible","Waveform unavailable");
+        text(g,b,message,19,white);
     }
-    if(source.file>=0)text(g,b,"STREAM   /   HEAD + TAIL",19,cyan);
     for(int i:{Start,End}){
-        int pos=x+int(w*val(i)*.01f);
+        int pos=waveX(val(i)*.01);
         fill(g,{pos,b.getY()+36,1,b.getHeight()-42},i==Start?cyan:violet);
         fill(g,{pos-5,b.getBottom()-16,11,12},i==Start?cyan:violet);
     }
-    fill(g,{x+int(w*p.position.load()),b.getY()+34,2,b.getHeight()-38},white);
+    const int cursor=waveX(p.position.load());
+    fill(g,{cursor,b.getY()+34,1,b.getHeight()-38},cyan);
+    Path pointer;
+    pointer.startNewSubPath(float(cursor-5),float(b.getY()+34));
+    pointer.lineTo(float(cursor+5),float(b.getY()+34));
+    pointer.lineTo(float(cursor),float(b.getY()+42));pointer.closeSubPath();
+    g.setColour(cyan);g.fillPath(pointer);
     if(val(GranularOn)>.5f){
         int count=p.grainCount.load(std::memory_order_acquire);
         for(int i=0;i<count;i++){
             const auto& marker=p.grainMarkers[i];
             float power=jlimit(0.f,1.f,marker.power.load());
-            float gx=x+w*marker.pos.load(),gy=y+marker.pan.load()*b.getHeight()*.26f;
+            float gx=float(waveX(marker.pos.load())),gy=y+marker.pan.load()*b.getHeight()*.26f;
             float radius=4+power*7;
             Colour col=(i%2?violet:cyan);
             g.setColour(col.withAlpha(power*.22f));
@@ -200,8 +230,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             g.fillEllipse(gx-radius,gy-radius,2*radius,2*radius);
         }
     }
-    text(g,b.withHeight(38).reduced(18,0),"SAMPLE  "+String(z+1),16,white,false,true);
-    text(g,{b.getRight()-185,b.getY(),175,38},"LIVE WAVEFORM",16,cyan);
+    text(g,b.withHeight(38).reduced(18,0),tr("RÉGION  ","REGION  ")+String(z+1).paddedLeft('0',2),16,white,false,true);
+    const String label=source.r.empty()?tr("ONDE MONO","MONO WAVEFORM"):tr("ONDE STÉRÉO","STEREO WAVEFORM");
+    text(g,{b.getRight()-196,b.getY(),184,38},label,16,cyan);
  }
  void library(Graphics& g){
     filterList();int id=tab==5?p.library.indexOf(p.paths[target]):p.selected;
@@ -353,7 +384,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
     if(x<378){scroll+=w.deltaY<0?1:-1;filterList();return;}
-    for(auto d:knobs)if(std::abs(x-d.x)<47&&std::abs(y-d.y)<56){
+    for(auto d:knobs)if((!zoom||d.x>1450)&&std::abs(x-d.x)<47&&std::abs(y-d.y)<56){
         auto a=p.params[d.id];a->beginChangeGesture();set(d.id,a->convertFrom0to1(jlimit(0.f,1.f,a->getValue()+w.deltaY*.1f)));a->endChangeGesture();
     }
  }
@@ -392,8 +423,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(at(44,1082,142,111)){drag=x<115?-2:-3;mouseDrag(e);return;}
     if(at(206,1083,1440,108)){drag=-4;mouseDrag(e);return;}
     if(tab<=1&&at(1376,258,44,45)){zoom=!zoom;return;}
-    if(tab<=1&&at(424,zoom?310:406,990,zoom?635:211)){
-        drag=std::abs(x-453-val(Start)*9.31f)<std::abs(x-453-val(End)*9.31f)?Start:End;
+    if(tab<=1&&waveBox().withTrimmedTop(32).contains(x,y)){
+        drag=std::abs(x-waveX(val(Start)*.01))<std::abs(x-waveX(val(End)*.01))?Start:End;
         p.params[drag]->beginChangeGesture();origin=-1;mouseDrag(e);return;
     }
     if(zoom&&x<1450)return;
@@ -448,7 +479,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     ScopedLock guard(p.ui);float x=e.x/scale(),y=e.y/scale();
     if(drag>=0){
         if(draggingEq)set(drag,eqGainAt(y));
-        else if(origin<0)set(drag,(x-453)/9.31f);
+        else if(origin<0)set(drag,wavePercent(x));
         else set(drag,p.params[drag]->convertFrom0to1(jlimit(0.f,1.f,startValue+(origin-y)/(e.mods.isShiftDown()?1600.f:190.f))));
     }else if(drag==-2)p.pitch=jlimit(-1.f,1.f,(1126-y)/26);
     else if(drag==-3)p.wheel=jlimit(0.f,1.f,(1152-y)/52);
