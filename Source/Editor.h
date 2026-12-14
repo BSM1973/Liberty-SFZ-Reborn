@@ -265,13 +265,19 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void centre(Graphics& g){
     if(tab<=1){
         if(p.selected){
-            fill(g,{418,250,810,117},back);
-            text(g,{424,252,798,32},p.selected<5?"SAMPLE ENGINE   /   DEMO SOURCE":"SAMPLE ENGINE   /   SFZ",18,cyan,false,true);
+            // The empty strip over the reference title keeps its horizontal panel gradient.
+            g.drawImage(pages[tab],418,250,810,117,418,248,810,1);
+            g.setColour(cyan);g.fillEllipse(422.f,265.f,8.f,8.f);
+            const auto source=p.selected<5 ? tr("MOTEUR  /  DÉMONSTRATION","SAMPLE ENGINE   /   DEMO SOURCE")
+                                           : tr("MOTEUR  /  SFZ","SAMPLE ENGINE   /   SFZ");
+            text(g,{440,252,782,32},source,18,cyan,false,true);
             text(g,{422,284,798,52},p.label(p.selected),48,white,true,true);
             text(g,{424,337,798,26},cats[jmin(5,p.selected)],18,white,false,true);
         }
         fill(g,{1100,658,325,49},back);
-        text(g,{1100,658,325,49},String(int(p.engine.bank.zones.size()))+" REGIONS   /   "+(p.selected<5?"DEMO":"SFZ"),17,white);
+        const int regions=int(p.engine.bank.zones.size());
+        const auto count=regions==1?tr(" RÉGION"," REGION"):tr(" RÉGIONS"," REGIONS");
+        text(g,{1100,658,325,49},String(regions)+count+"   /   "+(p.selected<5?tr("DÉMO","DEMO"):String("SFZ")),17,white);
         badge(g,{421,663,173,40},preview<0?tr("Préécoute","Play preview"):String("Stop"),true);
         if(s.loop)badge(g,{604,663,42,40},"L",true);
         if(s.reverse)badge(g,{656,663,42,40},"R",true);

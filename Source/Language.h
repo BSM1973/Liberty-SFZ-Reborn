@@ -40,7 +40,7 @@
     title({658,40,492,30},tr("Redécouvrez vos échantillons.",""),21);
     title({658,70,492,31},tr("Réinventez votre son.",""),21);
     if(tab<=1){
-        title({439,250,492,33},p.selected<5?tr("MOTEUR  /  DÉMONSTRATION",""):"MOTEUR  /  SFZ",16);
+        if(!p.selected)title({439,250,492,33},tr("MOTEUR  /  DÉMONSTRATION",""),16);
         if(!zoom)title({1281,311,148,34},"01  /  ONDE",16);
         if(!p.selected)title({420,335,665,31},tr("Piano feutré, doux et évolutif.",""),19);
         if(!zoom&&tab==0)title({983,750,171,38},"FILTRE");
