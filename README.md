@@ -1,6 +1,17 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.20, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.21, JUCE et C++17.
+
+## Installer la version d’essai 0.7.21
+
+Dans le dernier build vert de **Native instrument**, télécharger l’archive **Liberty-SFZ-Reborn-Installer-macOS** ou **Liberty-SFZ-Reborn-Installer-Windows**, puis la décompresser. Ces installateurs sont destinés aux essais en studio. Le PKG n’a pas de signature Developer ID Installer ni de notarisation Apple. Le programme d’installation Windows n’a pas de signature Authenticode.
+
+| Système de la version d’essai | Fichier à ouvrir | Formats installés |
+| --- | --- | --- |
+| macOS 15 ou ultérieur sur Apple Silicon | `Liberty-SFZ-Reborn-0.7.21-macOS.pkg` | AU pour Logic, VST3 et application autonome dans Applications |
+| Windows x64 | `Liberty-SFZ-Reborn-0.7.21-Windows-x64-Setup.exe` | VST3 et application autonome |
+
+Pour un premier essai, créer une piste instrument dans la station audio et y charger **Liberty SFZ Reborn**. Ouvrir un SFZ que l’on connaît, jouer au clavier à plusieurs vélocités puis enregistrer, fermer et rouvrir le projet. Vérifier que la banque, les réglages et le rendu audio sont retrouvés. Le kit **Glass Split**, fourni dans l’archive **Liberty-SFZ-Reborn-Portable-Example**, permet aussi de vérifier les deux couches dès les notes MIDI 59 et 60.
 
 ## Rouvrir un projet dont les banques et les prises ont été séparées — version 0.7.20
 

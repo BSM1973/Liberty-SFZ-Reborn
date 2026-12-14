@@ -17,6 +17,27 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Read installer version from CMake
+        shell: bash
+        run: |
+          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "REBORN_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build and verify macOS test installer
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash packaging/macos.sh build/Reborn_artefacts/Release "$REBORN_VERSION" build/installers
+          bash packaging/test-macos.sh "build/installers/Liberty-SFZ-Reborn-$REBORN_VERSION-macOS.pkg" build/Reborn_artefacts/Release
+      - name: Build and verify Windows test installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/windows.ps1 -Artifacts build/Reborn_artefacts/Release -Version $env:REBORN_VERSION -OutputDir build/installers -TestInstall
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liberty-SFZ-Reborn-Installer-${{ runner.os }}
+          path: build/installers/${{ runner.os == 'macOS' && '*.pkg' || '*.exe' }}
+          if-no-files-found: error
       - if: runner.os == 'macOS'
         run: cd build/Reborn_artefacts/Release && ditto -c -k --keepParent AU ../../../AU.zip && ditto -c -k --keepParent VST3 ../../../VST3.zip && ditto -c -k --keepParent Standalone ../../../Standalone.zip
       - uses: actions/upload-artifact@v4
