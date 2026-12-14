@@ -17,6 +17,7 @@ struct EditorTest {
     static bool play(const File& previews);
     static bool libraryBrowser(const File& previews);
     static bool keyboardPanel(const File& previews);
+    static bool audioStatus(const File& previews);
     static bool masterPanel(const File& previews);
     static bool macroPanel(const File& previews);
     static bool screenshot(Editor& editor,const File& dir,const String& name) {
@@ -249,6 +250,7 @@ static bool stereoSpectrum() {
 #include "MacroRecall.h"
 #include "MacroUI.h"
 #include "MasterUI.h"
+#include "AudioStatusUI.h"
 #define CHECK(x) do{if(!(x)){std::cerr<<"Check failed at line "<<__LINE__<<"\n";return 1;}}while(false)
 int main(int argc,char** argv){
     using namespace reborn;
@@ -256,6 +258,8 @@ int main(int argc,char** argv){
     CHECK(argc==2 || argc==3);
     if(argc==2 && String(argv[1])=="--macro-recall")
         return macroRecall() ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--audio-status")
+        return EditorTest::audioStatus(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--master")
         return EditorTest::masterPanel(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--macros")

@@ -7,6 +7,7 @@
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
 #include "OutputMeter.h"
+#include "AudioStatus.h"
 #include "WaveformPreview.h"
 #include <optional>
 using namespace juce;
@@ -18,6 +19,7 @@ public:
  Layers rack;
  SpectrumTap outputTap;
  OutputMeter outputMeter;
+ AudioStatus ioStatus;
  std::atomic<double> playSampleRate{44100};
  Pattern pattern,publishedPattern;
  MidiTools player;
@@ -312,14 +314,15 @@ public:
     player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
     keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
+    ioStatus.prepare(fs);
     performanceKey.store(KeyVelocity{});
  }
- void releaseResources()override{outputMeter.reset();rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();performanceKey.store(KeyVelocity{});}
+ void releaseResources()override{ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();performanceKey.store(KeyVelocity{});}
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
         for(auto& e:rack.part)e.pedal(inputMonitor.pedalDown());
  }
- void dispatchInput(const MidiMessage& m,int owner){
+ bool dispatchInput(const MidiMessage& m,int owner){
     if(m.isNoteOn()){
         if(inputMonitor.press(owner,m.getNoteNumber()))player.down(rack,m.getNoteNumber(),m.getFloatVelocity());
     }else if(m.isNoteOff()){
@@ -342,7 +345,8 @@ public:
     }else if(m.isChannelPressure()||m.isAftertouch()){
         const auto amount=(m.isChannelPressure()?m.getChannelPressureValue():m.getAfterTouchValue())/127.;
         for(auto& e:rack.part)e.pressure=amount;
-    }
+    }else return false;
+    return true;
  }
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
@@ -381,29 +385,32 @@ public:
     };
     // At equal timestamps, keep the host events first as JUCE did when injecting
     // GUI events into the host buffer. Separate iterators preserve their origin.
+    int lastMidiFrame=-1;
     auto panel=panelMidi.begin();
     const auto panelEnd=panelMidi.end();
     auto playPanel=[&]{
         const auto ev=*panel; ++panel;
         render(ev.samplePosition);
         const auto m=ev.getMessage();
-        dispatchInput(m,m.getChannel()==2?17:16);
+        if(dispatchInput(m,m.getChannel()==2?17:16))lastMidiFrame=pos;
     };
     for(auto ev:midi){
         while(panel!=panelEnd && (*panel).samplePosition<ev.samplePosition)playPanel();
         if(ev.numBytes>3 || ev.numBytes==0 || ev.data[0]>=0xf0)continue;
         render(ev.samplePosition);
         const auto m=ev.getMessage();
-        dispatchInput(m,m.getChannel()-1);
+        if(dispatchInput(m,m.getChannel()-1))lastMidiFrame=pos;
     }
     while(panel!=panelEnd)playPanel();
     render(n);inputMonitor.publishPreview();
+    int lastAudioFrame=-1;
     if(n>0){
         const auto* left=out.getReadPointer(0);
         const auto* right=out.getReadPointer(1);
         outputTap.push(left,right,n);
-        outputMeter.push(left,right,n);
+        lastAudioFrame=outputMeter.push(left,right,n);
     }
+    ioStatus.finishBlock(n,lastMidiFrame,lastAudioFrame);
     publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}

@@ -58,20 +58,25 @@ public:
         publish();
     }
 
-    void push(const float* l, const float* r, int frames) {
-        if (frames <= 0) return;
+    // Also locate the last sample at or above -60 dBFS for the activity light.
+    int push(const float* l, const float* r, int frames) {
+        if (frames <= 0) return -1;
+        int lastActive = -1;
         const auto now = nowMs();
         const auto gap = idleGain(now, deadline);
         double a = levels[0] * gap, b = levels[1] * gap;
         for (int i = 0; i < frames; ++i) {
-            a = std::max(a * release, double(std::abs(l[i])));
-            b = std::max(b * release, double(std::abs(r[i])));
+            const auto absLeft = std::abs(l[i]), absRight = std::abs(r[i]);
+            a = std::max(a * release, double(absLeft));
+            b = std::max(b * release, double(absRight));
+            if (absLeft >= .001f || absRight >= .001f) lastActive = i;
         }
         levels = {a >= floor ? a : 0., b >= floor ? b : 0.};
         // Hosts can stop issuing callbacks without releasing the device. Allow
         // one normal callback period plus scheduling jitter before wall decay.
         deadline = now + std::int64_t(std::ceil(frames * 1000. / sampleRate)) + 25;
         publish();
+        return lastActive;
     }
 
     std::array<float, 2> read() const {

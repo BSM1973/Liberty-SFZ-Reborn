@@ -98,6 +98,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  #include "PlayPage.h"
  #include "MacroPage.h"
  #include "MasterPage.h"
+ #include "StatusPage.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;
     if(isMacro(i)){drawMacro(g,d);return;}
@@ -306,7 +307,6 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void paint(Graphics& g)override{
     ScopedLock guard(p.ui);syncPreview();g.fillAll(back);g.addTransform(AffineTransform::scale(scale()));
     g.drawImageAt(pages[tab>=5?0:tab],0,0);
-    badge(g,{1388,47,184,43},"MIDI   /   AUDIO",true);
     fill(g,{45,1213,1350,33},Colour(0xff0d111a));
     auto& bank=p.engine.bank;
     String info=p.status;
@@ -321,11 +321,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     drawMaster(g);
     library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
-    keyboard(g);captions(g);drawMacroBank(g);
+    keyboard(g);captions(g);drawMacroBank(g);drawStatus(g);
  }
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
-    if(w.deltaY==0)return;
+    if(w.deltaY==0 || (statusOpen && statusPanel().contains(x,y)))return;
     if(masterGainHit(x,y)){masterWheel(w.deltaY,e.mods.isShiftDown());return;}
     layout();
     for(const auto& d:knobs)if(isMacro(d.id) && macroCell(d).contains(x,y)){
@@ -358,6 +358,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     ScopedLock guard(p.ui);syncPreview();
     int x=int(e.x/scale()),y=int(e.y/scale());
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
+    if(statusMouseDown(x,y))return;
     layout();filterList();
     if(at(1556,150,266,55)){wasFrench=p.french=x<1690;words();return;}
     if(at(1373,145,173,64)){tab=6;zoom=false;return;}
@@ -365,9 +366,6 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(at(1170,145,200,64)){tab=5;zoom=false;return;}
     if(tab==5&&at(400,241,1041,770)){layersMouse(x,y,e);return;}
     if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
-    if(at(1386,45,190,49)){
-        AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn",String(REBORN_VERSION)+"   /   Liberty Music Software\n"+tr("Déposez un SFZ. Glissez les potentiomètres verticalement. Double-cliquez pour les réinitialiser.","Drop an SFZ. Drag dials vertically. Double-click to reset."));return;
-    }
     if(masterMouseDown(x,y,e))return;
     for(int index=0;index<2;++index)if(macroBankButton(index).contains(x,y)){
         p.selectMacroBank(index);repaint();return;
@@ -473,6 +471,7 @@ public:
     const char* data[]={BinaryData::p0_png,BinaryData::p1_png,BinaryData::p2_png,BinaryData::p3_png,BinaryData::p4_png};
     int sizes[]={BinaryData::p0_pngSize,BinaryData::p1_pngSize,BinaryData::p2_pngSize,BinaryData::p3_pngSize,BinaryData::p4_pngSize};
     for(int i=0;i<5;i++)pages[i]=ImageCache::getFromMemory(data[i],sizes[i]);
+    search.addMouseListener(&statusSearchClick,true);
     addAndMakeVisible(search);search.setColour(TextEditor::backgroundColourId,Colour(0xff121923));
     search.setColour(TextEditor::outlineColourId,Colours::transparentBlack);
     search.setColour(TextEditor::focusedOutlineColourId,cyan);search.setTextToShowWhenEmpty("Search instruments",Colour(0xff9aafc9));
@@ -481,5 +480,5 @@ public:
     setResizable(true,true);setResizeLimits(746,501,2239,1502);getConstrainer()->setFixedAspectRatio(1866./1252.);
     setSize(1120,751);startTimerHz(24);
  }
- ~Editor()override{stopTimer();finish();stopPreview();}
+ ~Editor()override{stopTimer();search.removeMouseListener(&statusSearchClick);finish();stopPreview();}
 };

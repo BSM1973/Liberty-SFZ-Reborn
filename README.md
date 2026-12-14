@@ -1,6 +1,12 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.9, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.10, JUCE et C++17.
+
+## Voyants MIDI et AUDIO — version 0.7.10
+
+En haut à droite, **MIDI** clignote quand l’instrument traite une note ou un contrôleur pris en charge. Le clavier de la façade et la préécoute déclenchent aussi ce voyant. **AUDIO** s’allume dès qu’un des deux canaux atteint −60 dBFS en sortie, après le limiteur et la sourdine. Sur un son tenu, le voyant MIDI peut donc s’éteindre pendant que le voyant AUDIO reste allumé. À l’inverse, bouger la molette de modulation sur un clavier MIDI sans jouer de note peut allumer MIDI seul.
+
+Cliquer sur **MIDI / AUDIO** pour consulter l’état du moteur, la fréquence d’échantillonnage et la taille du dernier bloc traité. Cliquer à nouveau sur le bouton ou appuyer sur Échap pour fermer le panneau.
 
 ## Sortie master — version 0.7.9
 
