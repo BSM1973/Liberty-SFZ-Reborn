@@ -50,7 +50,6 @@
         badge(g,{1313,712,108,41},"+ Lien");
     }else if(tab==3){
         title({453,257,435,37},tr("RÉPONSE À LA VÉLOCITÉ",""));title({453,714,391,37},"GESTION DES VOIX");
-        badge(g,{1287,710,133,44},String(s.voices)+" voix");
     }
     for(auto d:knobs){
         if(!d.id||(zoom&&d.x<1450)||(tab==4&&d.id>=Drive))continue;

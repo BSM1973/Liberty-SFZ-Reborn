@@ -38,5 +38,14 @@ int main(){
     CHECK(l[5002]>first&&first>0);
     auto loud=l[5002];m.layer[3].db=-12;rack.update(cfg,false);rack.render(l,r,5003);
     CHECK(l[5002]>0&&l[5002]<loud*.4f);
-    std::cout<<"Four layers, XY, split, MIDI, gain, pan, tuning, mute and solo OK\n";
+    rack.reset();m=Mix{};m.layer[2].lo=64;m.layer[3].hi=62;
+    cfg.legato=true;cfg.p[Glide]=200;rack.update(cfg,false);
+    rack.on(60,.7f);rack.render(l,r,128);rack.on(67,.8f);rack.render(l,r,128);
+    CHECK(rack.part[0].performanceKey().note==67 && rack.part[1].performanceKey().note==67);
+    CHECK(rack.part[2].performanceKey().note==67 && rack.part[3].performanceKey().note==60);
+    rack.off(67);rack.render(l,r,128);
+    CHECK(rack.part[0].performanceKey().note==60 && rack.part[1].performanceKey().note==60);
+    CHECK(rack.part[2].performanceKey().note<0 && rack.part[3].performanceKey().note==60);
+    CHECK(rack.part[3].notes[60].next==1);
+    std::cout<<"Four layers, independent legato on splits, XY, MIDI, gain, pan, tuning, mute and solo OK\n";
 }

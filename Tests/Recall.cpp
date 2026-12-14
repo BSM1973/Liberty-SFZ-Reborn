@@ -12,6 +12,7 @@ struct TestClock final:juce::AudioPlayHead {
 #define UI_EXPECT(condition) do { if (!(condition)) { std::cerr << __FILE__ << ':' << __LINE__ << ": " #condition << '\n'; return false; } } while (false)
 struct EditorTest {
     static bool sampleLab(const File& previews);
+    static bool performance(const File& previews);
     static bool screenshot(Editor& editor,const File& dir,const String& name) {
         if (dir == File{}) return true;
         if (dir.createDirectory().failed()) return false;
@@ -109,6 +110,59 @@ static bool waitLoad(Plugin& p){
     }
     return false;
 }
+bool EditorTest::performance(const File& previews){
+    Plugin proc;proc.prepareToPlay(48000,128);
+    Editor editor(proc);editor.setSize(1866,1252);
+    auto click=[&](Point<int> point){gesture(editor,point,point);};
+    click({825,176});click({820,879});
+    UI_EXPECT(editor.tab==3 && proc.published.legato);
+    gesture(editor,{598,857},{598,800});
+    const float glide=editor.val(Glide);
+    UI_EXPECT(glide>30);
+    AudioBuffer<float> audio(2,128);MidiBuffer midi;
+    auto render=[&]{proc.processBlock(audio,midi);};
+    auto down=[&](int n,int velocity){midi.addEvent(MidiMessage::noteOn(1,n,juce::uint8(velocity)),0);render();};
+    auto up=[&](int n){midi.addEvent(MidiMessage::noteOff(1,n),0);render();};
+    down(60,73);const double first=proc.engine.voice[0].pos;
+    down(62,107);
+    UI_EXPECT(proc.engine.voice[0].key==62 && proc.engine.voice[0].pos>first && proc.engine.voice[0].slide<0);
+    up(62);
+    const auto key=proc.performanceKey.load();
+    UI_EXPECT(key.note==60 && key.input==73 && key.output==std::lround(127*proc.audioSettings.velocity(73./127)));
+    UI_EXPECT(audio.getMagnitude(0,128)>.0001f);
+    UI_EXPECT(screenshot(editor,previews,"01-Jeu-Legato"));
+    click({1750,177});
+    UI_EXPECT(!proc.french && screenshot(editor,previews,"02-Performance-Legato"));
+    up(60);UI_EXPECT(proc.performanceKey.load().note<0);
+    midi.addEvent(MidiMessage::allSoundOff(1),0);render();
+
+    // Drag continuously from C4 to D4 on the faceplate. The dividing line
+    // belongs to a white key, and mouse release still sends the final note-off.
+    const auto time=juce::Time::getCurrentTime();
+    const Point<float> c(float(editor.keyBox(24).getCentreX()),1174.f);
+    const Point<float> d(float(editor.keyBox(26).getCentreX()),1174.f);
+    auto eventAt=[&](Point<float> pt,bool dragging){
+        return MouseEvent(Desktop::getInstance().getMainMouseSource(),pt,ModifierKeys::leftButtonModifier,
+                          1,0,0,0,0,&editor,&editor,time,c,time,1,dragging);
+    };
+    UI_EXPECT(editor.hit(editor.keyBox(24).getRight()+1,1174)>=0);
+    UI_EXPECT(editor.hit(editor.keyBox(25).getCentreX(),1090)==61);
+    editor.mouseDown(eventAt(c,false));render();render();
+    const double held=proc.engine.voice[0].pos;
+    editor.mouseDrag(eventAt(d,true));render();
+    UI_EXPECT(proc.performanceKey.load().note==62 && proc.engine.voice[0].pos>held);
+    editor.mouseUp(eventAt(d,true));render();
+    UI_EXPECT(proc.performanceKey.load().note<0 && !proc.engine.notes[60].down && !proc.engine.notes[62].down);
+
+    MemoryBlock saved;proc.writeState(saved,true);
+    click({820,879});editor.set(Glide,0);
+    proc.readState(saved.getData(),int(saved.getSize()),true);
+    UI_EXPECT(waitLoad(proc) && proc.published.legato && editor.val(Glide)==glide);
+    down(65,73);down(60,98);up(60);UI_EXPECT(proc.performanceKey.load().note==65);
+    midi.addEvent(MidiMessage::allSoundOff(1),0);render();
+    UI_EXPECT(proc.performanceKey.load().note<0 && proc.engine.mostRecentHeld()<0);
+    return true;
+}
 static bool legacyFx() {
     Plugin p;
     XmlElement xml("Reborn");
@@ -155,6 +209,8 @@ int main(int argc,char** argv){
     CHECK(argc==2 || argc==3);
     if(argc==3 && String(argv[1])=="--sample-lab")
         return EditorTest::sampleLab(File(String::fromUTF8(argv[2]))) ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--performance")
+        return EditorTest::performance(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     CHECK(legacyFx());
     CHECK(stereoSpectrum());
     CHECK(EditorTest::fx(argc==3?File(String::fromUTF8(argv[2])):File{}));

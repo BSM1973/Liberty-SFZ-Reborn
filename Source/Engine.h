@@ -26,12 +26,16 @@ struct Voice {
  GrainPair grains;
  bool granular=false,frozen=false,insideLoop=false;
  double travel=0;
- unsigned event=0;
- int key=-1,region=0;
+ std::uint64_t event=0;
+ int key=-1,region=0,envelopeRegion=0;
  double pos=0,age=0,velocity=0,env=0,drop=0,slide=0,step=0,amp=0,pan=0;
  double attack=0,decay=0,level=1,release=0;
  int a=0,b=0;
  bool released=false,pedal=false,looping=false;
+};
+struct alignas(4) KeyVelocity {
+ std::int16_t note=-1;
+ std::uint8_t input=0,output=0;
 };
 struct Engine {
  Bank bank;
@@ -39,29 +43,77 @@ struct Engine {
  double sr=44100,bend=0,mod=0,pressure=0,phase=0,lfo=0;
  bool sustain=false,offline=false;
  int articulation=-1;
- unsigned rng=1234567,event=0;
+ unsigned rng=1234567;
+ std::uint64_t event=0;
  Voice voice[64];
  FxProcessor fxProcessor;
  double state[2][4]{};
  struct KeyState {
     unsigned next=0,step=0;
+    std::uint64_t pressOrder=0;
+    float inputVelocity=0;
     struct Selection {double random=0;int sw=-1;} selection,pendingSelection;
     double velocity=0,pendingVelocity=0;
     unsigned pendingStep=0;
     bool down=false,pending=false;
  };
  std::array<KeyState,128> notes{};
- int last=-1,region=0;
+ int leadKey=-1,region=0;
  double cursorFrame=0;
- void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};last=-1;region=0;cursorFrame=0;sustain=false;}
+ void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};leadKey=-1;region=0;cursorFrame=0;sustain=false;}
  void prepare(double fs){
     sr=fs;fxProcessor.prepare(sr);reset();
+ }
+ int mostRecentHeld(std::uint64_t before=UINT64_MAX)const{
+    int latest=-1;
+    std::uint64_t order=0;
+    for(int n=0;n<128;++n){
+        const auto& key=notes[n];
+        if(key.down && key.pressOrder>order && key.pressOrder<before){
+            latest=n;order=key.pressOrder;
+        }
+    }
+    return latest;
+ }
+ bool melodic(const Voice& v)const{
+    return v.key>=0 && !bank.zones[v.region].one && bank.zones[v.region].trigger==Trigger::attack;
+ }
+ void setSettings(const Settings& settings){
+    const bool wasLegato=cfg.legato && cfg.mode!=1;
+    cfg=settings;
+    if(!wasLegato && cfg.legato && cfg.mode!=1 && leadKey>=0){
+        for(auto& v:voice)
+            if(melodic(v) && !v.released && v.key!=leadKey)v.key=-1;
+    }
+ }
+ KeyVelocity performanceKey()const{
+    const Voice* recent=nullptr;
+    for(int i=0;i<cfg.voices;++i){
+        const auto& v=voice[i];
+        if(v.key>=0 && !v.released && notes[v.key].down && bank.zones[v.region].trigger==Trigger::attack
+           && (!recent || v.event>recent->event))recent=&v;
+    }
+    if(!recent)return {};
+    auto midi=[](double v){return std::uint8_t(std::clamp(std::lround(127*v),1L,127L));};
+    return {std::int16_t(recent->key),midi(notes[recent->key].inputVelocity),midi(recent->velocity)};
  }
  void off(int n){
     if(n<0||n>127||!notes[n].down)return;
     auto& key=notes[n];
     key.down=false;
     if(bank.switches[n])return;
+    if(n==leadKey){
+        int next=mostRecentHeld();
+        if(cfg.legato && cfg.mode!=1){
+            while(next>=0){
+                const auto& held=notes[next];
+                if(fire(next,held.velocity,held.step,held.selection,Trigger::attack,true))break;
+                next=mostRecentHeld(held.pressOrder);
+            }
+        }
+        leadKey=next;
+    }
+    key.pressOrder=0;
     for(auto& v:voice)if(v.key==n && !bank.zones[v.region].one && cfg.mode!=1){
         if(sustain)v.pedal=true;else v.released=true;
     }
@@ -90,32 +142,93 @@ struct Engine {
     if(articulation<0)articulation=bank.initial;
     rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
     key.selection={rng/4294967296.,articulation};
+    key.inputVelocity=velocity;
     key.velocity=cfg.velocity(velocity);
     key.step=key.next++;
     key.down=true;
-    fire(n,key.velocity,key.step,key.selection,Trigger::attack);
+    if(fire(n,key.velocity,key.step,key.selection,Trigger::attack)){
+        key.pressOrder=event;leadKey=n;
+    }
  }
- void fire(int n,double vel,unsigned step,KeyState::Selection selection,Trigger trigger){
-    ++event;
-    int level=std::max(1,int(std::round(vel*127)));
-    double carry=0;bool overlap=false;
-    bool first=true;
-    for(int i=0;i<int(bank.zones.size());++i){
-        auto& z=bank.zones[i];
-        if(z.trigger!=trigger||int(step%unsigned(z.length))+1!=z.position)continue;
-        if(n<z.lo||n>z.hi||level<z.lv||level>z.hv)continue;
-        if((z.sw>=0&&z.sw!=selection.sw)||(z.down>=0&&!notes[z.down].down)||(z.up>=0&&notes[z.up].down))continue;
-        if(selection.random<z.lowRand||selection.random>=z.highRand)continue;
-        const auto range=z.sourceRange(bank.samples[z.sample].size());
-        int start=range.first+int(double(range.length())*cfg.p[Start]/100.);
-        int end=range.first+int(double(range.length())*cfg.p[End]/100.);
-        if(end<=start+1)continue;
-        if(first&&trigger==Trigger::attack){
-            first=false;
-            for(auto& v:voice)if(v.key>=0&&!v.released&&bank.zones[v.region].trigger==Trigger::attack){
-                overlap=true;
-                if(cfg.legato){carry=std::max(carry,v.env);v.key=-1;}
+ FrameRange trimmedRange(const Region& z)const{
+    const auto range=z.sourceRange(bank.samples[z.sample].size());
+    return {range.first+int(double(range.length())*cfg.p[Start]/100.),
+            range.first+int(double(range.length())*cfg.p[End]/100.)};
+ }
+ struct Phrase {
+    std::uint64_t event=0;
+    int envelopeRegion=0;
+    double pitch=0,age=0,env=0;
+ };
+ Phrase soundingPhrase(int leaving)const{
+    Phrase from;
+    for(int i=0;i<cfg.voices;++i){
+        const auto& v=voice[i];
+        if(!melodic(v) || v.released || v.pedal || (!notes[v.key].down && v.key!=leaving))continue;
+        if(v.event>from.event || (v.event==from.event && v.env>from.env))
+            from={v.event,v.envelopeRegion,v.key+v.slide,v.age,v.env};
+    }
+    return from;
+ }
+ template<class Matches>
+ void connectVoices(const Phrase& from,int n,double vel,double slide,const Matches& matches){
+    // Reserve shared regions before allocating any new voices. Their sample
+    // cursors, envelope stages, loops and granular heads continue in place.
+    for(int j=0;j<cfg.voices;++j){
+        auto& v=voice[j];
+        if(!melodic(v) || v.released)continue;
+        const auto& previous=bank.zones[v.region];
+        if(from.event && v.event==from.event && matches(previous)){
+            const auto bounds=trimmedRange(previous);
+            if(v.a==bounds.first && v.b==bounds.limit){
+                v.key=n;v.velocity=vel;v.slide=slide;v.event=event;
+                continue;
             }
+        }
+        v.key=-1;
+    }
+ }
+ Voice* slotFor(int zone){
+    Voice* available=nullptr;
+    Voice* oldest=nullptr;
+    for(int i=0;i<cfg.voices;++i){
+        auto& v=voice[i];
+        if(v.key<0){if(!available)available=&v;continue;}
+        if(cfg.legato && cfg.mode!=1){
+            if(v.event==event){
+                if(v.region==zone)return &v;
+                continue;
+            }
+            if(bank.zones[zone].one && melodic(v) && !v.released && (notes[v.key].down || v.pedal))continue;
+        }
+        if(!oldest || v.age>oldest->age)oldest=&v;
+    }
+    return available?available:oldest;
+ }
+ bool fire(int n,double vel,unsigned step,KeyState::Selection selection,Trigger trigger,bool returning=false){
+    ++event;
+    const int level=std::max(1,int(std::round(vel*127)));
+    const auto matches=[&](const Region& z){
+        return z.trigger==trigger && (!returning || !z.one)
+            && int(step%unsigned(z.length))+1==z.position
+            && n>=z.lo && n<=z.hi && level>=z.lv && level<=z.hv
+            && (z.sw<0 || z.sw==selection.sw) && (z.down<0 || notes[z.down].down)
+            && (z.up<0 || !notes[z.up].down) && selection.random>=z.lowRand && selection.random<z.highRand;
+    };
+    const bool pitchedAttack=trigger==Trigger::attack && cfg.mode!=1;
+    const auto from=pitchedAttack && (cfg.legato || cfg.p[Glide]>0) ? soundingPhrase(returning?leadKey:-1) : Phrase{};
+    const double slide=from.event && cfg.p[Glide]>0 ? from.pitch-n : 0.;
+    const bool mono=cfg.legato && pitchedAttack;
+    bool needsConnection=mono;
+    bool playedMelodic=false;
+    auto start=[&](int i){
+        const auto& z=bank.zones[i];
+        const auto bounds=trimmedRange(z);
+        if(bounds.length()<2)return;
+        const bool pitched=pitchedAttack && !z.one;
+        if(pitched && needsConnection){
+            connectVoices(from,n,vel,slide,matches);
+            needsConnection=false;
         }
         if(z.group>0)for(auto& old:voice){
             if(old.key<0||old.event==event)continue;
@@ -124,18 +237,29 @@ struct Engine {
             old.released=true;old.pedal=false;
             if(prev.fastOff)old.drop=std::max(1e-10,old.env/(.006*sr));
         }
-        Voice* slot=voice;
-        for(int k=0;k<cfg.voices;k++){
-            if(voice[k].key<0){slot=voice+k;break;}
-            if(voice[k].age>slot->age)slot=voice+k;
+        auto* slot=slotFor(i);
+        if(!slot)return;
+        playedMelodic|=pitched;
+        region=i;
+        if(slot->key>=0 && slot->event==event && slot->region==i)return;
+        auto& v=*slot;v=Voice{};v.event=event;v.key=n;v.a=bounds.first;v.b=bounds.limit;v.region=i;
+        v.grains.seed=unsigned(event)*2654435761u+unsigned(i)+1u;
+        v.pos=cfg.reverse?v.b-1:v.a;v.velocity=vel;v.envelopeRegion=i;
+        if(pitched){
+            v.slide=slide;
+            if(cfg.legato && from.event){v.age=from.age;v.env=from.env;v.envelopeRegion=from.envelopeRegion;}
         }
-        auto& v=*slot;v=Voice{};v.event=event;v.key=n;v.a=start;v.b=end;v.region=region=i;
-        v.grains.seed=event*2654435761u+unsigned(i)+1u;
-        v.pos=cfg.reverse?end-1:start;v.velocity=vel;v.env=carry;
-        if(overlap&&last>=0)v.slide=last-n;
-        if(carry>0)v.age=z.attack<0?cfg.p[Attack]*.001:z.attack*cfg.p[Attack]/specs[Attack].def;
-        if(trigger==Trigger::attack)last=n;
+    };
+    bool oneShotsPending=false;
+    for(int i=0;i<int(bank.zones.size());++i){
+        const auto& z=bank.zones[i];
+        if(!matches(z))continue;
+        if(mono && z.one)oneShotsPending=true;
+        else start(i);
     }
+    if(oneShotsPending)for(int i=0;i<int(bank.zones.size());++i)
+        if(bank.zones[i].one && matches(bank.zones[i]))start(i);
+    return playedMelodic;
  }
  double filter(double x,int c,double g,double k){
     for(int j=0;j<(cfg.filter==0?4:2);j+=2){
@@ -181,9 +305,10 @@ struct Engine {
             if(s.file>=0&&!granular)bank.stream->ahead(i,s.file,int(std::clamp(v.pos,0.,double(s.frames-1))),s.frames,v.step>0?1:-1);
             // Region times are expressed in seconds. Panel controls scale
             // authored values relative to their initial settings.
-            v.attack=z.attack<0?p[Attack]*.001:z.attack*p[Attack]/specs[Attack].def;
-            v.decay=z.decay<0?p[Decay]*.001:z.decay*p[Decay]/specs[Decay].def;
-            v.level=z.sustainLevel<0?p[Sustain]*.01:std::min(1.,z.sustainLevel*.01*p[Sustain]/specs[Sustain].def);
+            const auto& envelope=bank.zones[v.envelopeRegion];
+            v.attack=envelope.attack<0?p[Attack]*.001:envelope.attack*p[Attack]/specs[Attack].def;
+            v.decay=envelope.decay<0?p[Decay]*.001:envelope.decay*p[Decay]/specs[Decay].def;
+            v.level=envelope.sustainLevel<0?p[Sustain]*.01:std::min(1.,envelope.sustainLevel*.01*p[Sustain]/specs[Sustain].def);
             v.release=z.release<0?p[Release]*.001:z.release*p[Release]/specs[Release].def;
             v.looping=z.trigger==Trigger::attack && cfg.mode!=1 && (cfg.loop||cfg.mode==2||(z.loop&&(!z.sustain||!v.released)));
         }

@@ -57,7 +57,7 @@ public:
         for(int i=0;i<4;i++)if(!part[i].bank.zones.empty()&&mix.layer[i].solo)solo=true;
         for(int i=0;i<4;i++){
             auto& e=part[i];const auto& ch=mix.layer[i];
-            e.cfg=global;e.cfg.p[Transpose]+=ch.cents*.01f;e.offline=offline;
+            e.setSettings(global);e.cfg.p[Transpose]+=ch.cents*.01f;e.offline=offline;
             float amount=ch.mute||(solo&&!ch.solo)?0.f:mix.weight(i)*std::pow(10.f,ch.db*.05f);
             for(int c=0;c<2;c++){
                 targets[i][c]=amount*std::min(1.f,1.f+(c?1.f:-1.f)*ch.pan*.01f);

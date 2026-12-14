@@ -39,12 +39,15 @@ public:
  std::uint64_t waveformRevision=0;
  String status="READY";
  std::atomic<int> currentSwitch{-1},zone{0},generation{0};
+ static_assert(sizeof(KeyVelocity)==4 && std::atomic<KeyVelocity>::is_always_lock_free);
+ std::atomic<KeyVelocity> performanceKey{KeyVelocity{}};
  struct Marker {
     std::atomic<float> pos{0},power{0},pan{0};
  };
  Marker grainMarkers[16];
  std::atomic<int> grainCount{0};
  void publishPlayhead(){
+    performanceKey.store(engine.performanceKey(),std::memory_order_relaxed);
     const auto& region=engine.bank.zones[engine.region];
     const auto range=region.sourceRange(engine.bank.samples[region.sample].size());
     position=range.proportion(engine.cursorFrame);
@@ -165,6 +168,7 @@ public:
                     if(recall||previous[i]!=wanted[i])rack.part[i].reset();
                 }
                 currentSwitch=engine.articulation;zone=0;position=0;grainCount=0;
+                performanceKey.store(engine.performanceKey(),std::memory_order_relaxed);
                 if(recall){player.clear();apply(*recall);}
             }
             status="READY";
@@ -189,8 +193,8 @@ public:
  const String getProgramName(int)override{return {};}
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
- void prepareToPlay(double fs,int)override{player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);}
- void releaseResources()override{rack.reset();player.clear();}
+ void prepareToPlay(double fs,int)override{player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);performanceKey.store(KeyVelocity{});}
+ void releaseResources()override{rack.reset();player.clear();performanceKey.store(KeyVelocity{});}
  void processBlock(AudioBuffer<float>& out,MidiBuffer& midi)override{
     ScopedNoDenormals no;
     {SpinLock::ScopedTryLockType guard(control);if(guard.isLocked()){audioSettings=published;rack.mix=publishedMix;player.cfg=publishedPattern;}}

@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.2, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.3, JUCE et C++17.
+
+## Legato et glide dans Jeu 04 — version 0.7.3
+
+Activer **Legato**, maintenir un do, jouer un sol puis relâcher le sol. Le do reprend tant que sa touche est enfoncée. Si plusieurs touches restent enfoncées, la plus récente qui correspond à une région mélodique a la priorité dans chaque couche. On peut aussi lier deux notes en glissant sur le clavier de la façade. **Glissé** règle la constante de temps du portamento exponentiel. À 0 ms, le changement de hauteur est immédiat.
+
+Une région SFZ commune aux deux notes poursuit sa lecture et son enveloppe. Si la note appelle un autre échantillon, celui-ci démarre à sa propre borne de lecture et l’enveloppe de la phrase continue. Les régions superposées glissent ensemble depuis la hauteur atteinte. Le retour sur une touche tenue retrouve sa vélocité et sa sélection de prise. Les frappes à lecture unique, les touches d’articulation et les échantillons de relâchement conservent leurs déclenchements distincts. La pédale CC64 prolonge la dernière note quand on lève tous les doigts.
+
+Le point cyan du graphe indique la vélocité d’entrée et la vélocité appliquée à la note tenue de la couche A. Les deux valeurs sont affichées sous le mode de jeu. Avec l’arpégiateur ou le séquenceur, l’entrée correspond à la vélocité produite par MIDI 07.
 
 ## Forme d’onde dans Lecture et Échantillon 02 — version 0.7.2
 

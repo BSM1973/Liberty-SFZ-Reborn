@@ -326,12 +326,28 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }else if(tab==3){
         if(p.french||s.curve)badge(g,{1305,253,115,44},curves[s.curve]);
         s.p[Sensitivity]=val(Sensitivity);
-        graph(g,{422,312,997,229},cyan,[&](double t){return s.velocity(t);});
-        if(s.voices!=32)badge(g,{1287,710,133,44},String(s.voices)+" voices");
+        const Box plot(422,312,997,229);
+        graph(g,plot,cyan,[&](double t){return s.velocity(t);});
+        const auto key=p.performanceKey.load(std::memory_order_relaxed);
+        if(key.note>=0){
+            Graphics::ScopedSaveState clip(g);
+            g.reduceClipRegion(plot);
+            const float x=float(plot.getX()+(plot.getWidth()-1)*key.input/127.);
+            const float y=float(plot.getBottom()-5-(plot.getHeight()-10)*key.output/127.);
+            g.setColour(cyan.withAlpha(.25f));
+            g.drawVerticalLine(roundToInt(x),y,float(plot.getBottom()));
+            g.fillEllipse(x-10,y-10,20,20);
+            g.setColour(cyan);g.fillEllipse(x-4,y-4,8,8);
+        }
+        const auto voices=String(s.voices)+(s.voices==1?tr(" voix"," voice"):tr(" voix"," voices"));
+        if(p.french||s.voices!=32)badge(g,{1287,710,133,44},voices);
         if(s.legato)badge(g,{779,860,87,40},"Legato",true);
         fill(g,{1008,844,386,72},back);
-        text(g,{1013,848,376,36},String(s.voices)+tr(" voix  /  "," voices  /  ")+(s.legato?String("Legato"):tr("Redéclenchement","Retrigger")),23,white,false,true);
-        text(g,{1013,884,376,26},tr("Jouez sur le clavier ci-dessous.","Play the keys below to audition."),18,white,false,true);
+        text(g,{1013,848,380,36},voices+"  /  "+(s.legato?String("Legato"):tr("Redéclenchement","Retrigger")),23,white,false,true);
+        const auto reading=key.note<0 ? tr("Jouez sur le clavier ci-dessous.","Play the keys below to audition.") :
+            String("A   /   ")+MidiMessage::getMidiNoteName(key.note,true,true,4)
+              +tr("   ·   Vélocité ","   ·   Velocity ")+String(int(key.input))+"  "+String::charToString(0x2192)+"  "+String(int(key.output));
+        text(g,{1013,884,393,26},reading,18,key.note<0?white:cyan,false,true);
     }else if(tab==4){
         drawFx(g);
     }
@@ -342,9 +358,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     return MidiMessage::isMidiNoteBlack(n)?Box(x-20,1083,39,68):Box(x,1083,65,108);
  }
  int hit(int x,int y){
-    for(bool black:{true,false})for(int n=0;n<36;n++)
-        if(MidiMessage::isMidiNoteBlack(n)==black&&keyBox(n).contains(x,y))return (oct+1)*12+n;
-    return -1;
+    if(!Box(206,1083,1440,108).contains(x,y))return -1;
+    for(int n=0;n<36;++n)
+        if(MidiMessage::isMidiNoteBlack(n)&&keyBox(n).contains(x,y))return (oct+1)*12+n;
+    static constexpr int whites[]={0,2,4,5,7,9,11};
+    const int whiteKey=(x-206)*21/1440;
+    return (oct+1+whiteKey/7)*12+whites[whiteKey%7];
  }
  void stop(int& k){if(k>=0)p.keys.noteOff(1,k,0);k=-1;}
  void keyboard(Graphics& g){
@@ -490,8 +509,16 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }else if(drag==-2)p.pitch=jlimit(-1.f,1.f,(1126-y)/26);
     else if(drag==-3)p.wheel=jlimit(0.f,1.f,(1152-y)/52);
     else if(drag==-4){
-        int n=hit(int(x),int(y));if(n==note)return;stop(note);
-        if(n>=0){note=n;p.keys.noteOn(1,n,jlimit(.12f,1.f,(y-1060)/125));}
+        const int n=hit(int(x),int(y));if(n==note)return;
+        const float velocity=jlimit(.12f,1.f,(y-1060)/125);
+        if(s.legato && n>=0 && note>=0){
+            p.keys.noteOn(1,n,velocity);
+            p.keys.noteOff(1,note,0);
+        }else{
+            stop(note);
+            if(n>=0)p.keys.noteOn(1,n,velocity);
+        }
+        note=n;
     }else if(drag==-5)pad(x,y);
     else if(drag==-6){
         float speed=editCol==4?12.f:editCol==2?.25f:1.f;
