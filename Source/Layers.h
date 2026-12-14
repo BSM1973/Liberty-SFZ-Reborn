@@ -40,6 +40,30 @@ class Layers {
     float scratch[2][256]{},levels[4][2]{},targets[4][2]{};
     bool fresh=true;
     float smoothing=1;
+    struct GainRamp {
+        double value=1, target=1, step=0;
+        int remaining=0;
+
+        void set(double next,int frames,bool immediate){
+            if(immediate){
+                value=target=next;
+                remaining=0;
+            }else if(target!=next){
+                target=next;
+                remaining=frames;
+                step=(target-value)/frames;
+            }
+        }
+        float advance(){
+            if(remaining>0){
+                --remaining;
+                value=remaining?value+step:target;
+            }
+            return float(value);
+        }
+    };
+    GainRamp masterGain,speakerGain;
+    int rampFrames=221;
     OutputLimiter limiter;
 public:
     std::array<Engine,4> part;
@@ -48,11 +72,14 @@ public:
         limiter.prepare(rate);
         for(auto& e:part)e.prepare(rate);
         smoothing=float(1-std::exp(-1/(.005*rate)));
+        rampFrames=std::max(1,int(std::lround(.005*rate)));
         fresh=true;
     }
     void reset(){limiter.reset();for(auto& e:part)e.reset();}
     void update(const Settings& global,bool offline){
         limiter.update(global);
+        masterGain.set(std::pow(10.,global.p[Master]/20.),rampFrames,fresh);
+        speakerGain.set(global.mute?0.:1.,rampFrames,fresh);
         bool solo=false;
         for(int i=0;i<4;i++)if(!part[i].bank.zones.empty()&&mix.layer[i].solo)solo=true;
         for(int i=0;i<4;i++){
@@ -84,7 +111,7 @@ public:
             std::fill_n(l,count,0.f);std::fill_n(r,count,0.f);
             for(int i=0;i<4;i++){
                 if(part[i].bank.zones.empty())continue;
-                part[i].render(scratch[0],scratch[1],count,true);
+                part[i].renderLayer(scratch[0],scratch[1],count);
                 for(int c=0;c<2;c++){
                     auto* dst=c?r:l;
                     auto& gain=levels[i][c];
@@ -95,9 +122,13 @@ public:
                 }
             }
             for (int j = 0; j < count; ++j) {
-                l[j] = std::tanh(l[j]);
-                r[j] = std::tanh(r[j]);
+                const auto trim=masterGain.advance();
+                l[j] = std::tanh(l[j]*trim);
+                r[j] = std::tanh(r[j]*trim);
                 limiter.process(l[j],r[j]);
+                const auto speaker=speakerGain.advance();
+                l[j]*=speaker;
+                r[j]*=speaker;
             }
             frames-=count;l+=count;r+=count;
         }

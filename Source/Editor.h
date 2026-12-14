@@ -37,6 +37,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void timerCallback()override{
     ScopedLock guard(p.ui);syncPreview();
     if(wasFrench!=p.french){words();wasFrench=p.french;}
+    masterPeaks=p.outputMeter.read();
     if(tab==4 && fxSelected>=0) spectrum.update(p.outputTap, juce::Time::getMillisecondCounterHiRes());
     repaint();
  }
@@ -70,7 +71,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     importReferences(files,libraryLayer());
  }
  void layout(){
-    knobs={{Master,1782,68},{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};
+    knobs={{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};
     if(tab==0)knobs.insert(knobs.end(),{{Attack,487,913},{Decay,598,913},{Sustain,710,913},{Release,821,913},{Cutoff,1088,913},{Resonance,1277,913}});
     if(tab==1&&val(GranularOn)>.5f){
         for(int i=0;i<5;i++)knobs.push_back({GrainSize+i,525+197*i,891});
@@ -96,6 +97,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  #include "ModulationPage.h"
  #include "PlayPage.h"
  #include "MacroPage.h"
+ #include "MasterPage.h"
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;
     if(isMacro(i)){drawMacro(g,d);return;}
@@ -112,7 +114,6 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     g.setColour(Colour(0xff364960));g.drawEllipse(x-radius*.75f,y-radius*.75f,radius*1.5f,radius*1.5f,1.6f);
     g.setColour(col);g.drawLine(x+std::sin(angle)*radius*.32f,y-std::cos(angle)*radius*.32f,x+std::sin(angle)*radius*.64f,y-std::cos(angle)*radius*.64f,2);
     String v=String(int(val(i)))+"%";
-    if(i==Master)v=String(val(i),1)+" dB";
     if(i==Cutoff)v=String(val(i)*.001f,2)+" kHz";
     if(i==Rate)v=String(val(i),2)+" Hz";
     if(i==Attack||i==Decay||i==Release||i==Glide||i==Lag||i==Fade)v=String(int(val(i)))+" ms";
@@ -129,9 +130,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(i==CompAttack||i==CompRelease||i==LimiterRelease)v=String(val(i),1)+" ms";
     if(i==ChorusRate||i==PhaserRate||i==FlangerRate)v=String(val(i),2)+" Hz";
     if(i==CrusherBits)v=String(int(val(i)))+" bit";
-    Box b=i==Master?Box(1654,66,95,30):Box(x-51,y+60,102,24);
+    Box b(x-51,y+60,102,24);
     if (!fxDial) fill(g,b,back);
-    text(g,b,v,i==Master?21:17,col);
+    text(g,b,v,17,col);
     if (i >= Drive) {
         Box name(x-92, y+33, 184, 30);
         if (!fxDial) fill(g,name,back);
@@ -317,7 +318,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     int sw=p.currentSwitch.load();
     if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
     text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+info,17,cyan,false,true);
-    if(s.mute)badge(g,{1614,43,44,48},"M",true);
+    drawMaster(g);
     library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
     keyboard(g);captions(g);drawMacroBank(g);
@@ -325,6 +326,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
     if(w.deltaY==0)return;
+    if(masterGainHit(x,y)){masterWheel(w.deltaY,e.mods.isShiftDown());return;}
     layout();
     for(const auto& d:knobs)if(isMacro(d.id) && macroCell(d).contains(x,y)){
         const int step=e.mods.isShiftDown()?1:5;
@@ -366,7 +368,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(at(1386,45,190,49)){
         AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,"Liberty SFZ Reborn",String(REBORN_VERSION)+"   /   Liberty Music Software\n"+tr("Déposez un SFZ. Glissez les potentiomètres verticalement. Double-cliquez pour les réinitialiser.","Drop an SFZ. Drag dials vertically. Double-click to reset."));return;
     }
-    if(at(1610,32,49,72))s.mute=!s.mute;
+    if(masterMouseDown(x,y,e))return;
     for(int index=0;index<2;++index)if(macroBankButton(index).contains(x,y)){
         p.selectMacroBank(index);repaint();return;
     }
@@ -436,6 +438,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         if(draggingEq)set(drag,eqGainAt(y));
         else if(origin<0)set(drag,wavePercent(x));
         else set(drag,p.params[drag]->convertFrom0to1(jlimit(0.f,1.f,startValue+(origin-y)/(e.mods.isShiftDown()?1600.f:190.f))));
+        if(drag==Master)repaint();
     }else if(drag==-2)p.pitch=jlimit(-1.f,1.f,(1126-y)/26);
     else if(drag==-3)p.wheel=jlimit(0.f,1.f,(1152-y)/52);
     else if(drag==-4){

@@ -270,6 +270,15 @@ struct Engine {
     return playedMelodic;
  }
  void render(float* l,float* r,int count,bool raw=false){
+    const double gain=cfg.mute?0.:std::pow(10.,cfg.p[Master]/20.);
+    renderWithGain(l,r,count,raw,gain);
+ }
+ void renderLayer(float* l,float* r,int count){
+    // The rack applies the shared master trim once to the complete layer mix.
+    renderWithGain(l,r,count,true,1.);
+ }
+private:
+ void renderWithGain(float* l,float* r,int count,bool raw,double gain){
     auto p=cfg.p;
     // Discard the idle section's history so returning to LP24 cannot revive it.
     if(cfg.filter!=0)
@@ -341,7 +350,6 @@ struct Engine {
         const double cut=base[0]+velocity*velocityGain[0];
         const double texture=std::clamp(.01*p[Texture]+base[1]+velocity*velocityGain[1],0.,1.);
         const PlayFilter filter(cfg.filter,sr,p[Cutoff],p[Resonance],p[Character],cut,mod);
-        double gain=cfg.mute?0:std::pow(10.,p[Master]/20.);
         for(int j=0;j<frames;j++){
             double y[2]{};
             for(int index=0;index<used;index++){

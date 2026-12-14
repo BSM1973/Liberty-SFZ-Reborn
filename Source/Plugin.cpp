@@ -6,6 +6,7 @@
 #include "InputMonitor.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
+#include "OutputMeter.h"
 #include "WaveformPreview.h"
 #include <optional>
 using namespace juce;
@@ -16,6 +17,7 @@ class Plugin final: public AudioProcessor {
 public:
  Layers rack;
  SpectrumTap outputTap;
+ OutputMeter outputMeter;
  std::atomic<double> playSampleRate{44100};
  Pattern pattern,publishedPattern;
  MidiTools player;
@@ -99,17 +101,17 @@ public:
         auto s=specs[i];float step=1.f;
         if(i==Rate||i==ChorusRate||i==PhaserRate||i==FlangerRate||
            (i>=EqGain0&&i<=EqGain7)||i==CompThreshold||i==CompRatio)step=.01f;
-        if(i==CompAttack)step=.1f;
+        if(i==CompAttack||i==Master)step=.1f;
         NormalisableRange<float> scale(s.min,s.max,step);
-        if (i >= EqGain0 && i <= EqGain7) {
-            // Anchor the hundredth-dB grid at 0. A fused lo + interval * steps
-            // can otherwise turn a flat EQ band into a small negative gain.
+        if (i==Master || (i>=EqGain0 && i<=EqGain7)) {
+            // Anchor dB steps at unity, including with fused arithmetic on MSVC.
+            const int stepsPerDb=i==Master?10:100;
             using Remap = NormalisableRange<float>::ValueRemapFunction;
             scale = NormalisableRange<float>(s.min, s.max, Remap{}, Remap{},
-                [](float low, float high, float db) {
+                [stepsPerDb](float low, float high, float db) {
                     if (!std::isfinite(db)) return 0.f;
-                    const long cents = std::lround(100.0 * jlimit(low, high, db));
-                    return static_cast<float>(cents) / 100.f;
+                    const long tick=std::lround(double(stepsPerDb)*jlimit(low,high,db));
+                    return float(tick)/float(stepsPerDb);
                 });
             scale.interval = step;
         }
@@ -307,12 +309,12 @@ public:
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void prepareToPlay(double fs,int)override{
-    player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);
+    player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
     keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
     performanceKey.store(KeyVelocity{});
  }
- void releaseResources()override{rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();performanceKey.store(KeyVelocity{});}
+ void releaseResources()override{outputMeter.reset();rack.reset();player.clear();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();performanceKey.store(KeyVelocity{});}
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
         for(auto& e:rack.part)e.pedal(inputMonitor.pedalDown());
@@ -396,7 +398,12 @@ public:
     }
     while(panel!=panelEnd)playPanel();
     render(n);inputMonitor.publishPreview();
-    if (n > 0) outputTap.push(out.getReadPointer(0),out.getReadPointer(1),n);
+    if(n>0){
+        const auto* left=out.getReadPointer(0);
+        const auto* right=out.getReadPointer(1);
+        outputTap.push(left,right,n);
+        outputMeter.push(left,right,n);
+    }
     publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;zone=engine.region;midi.clear();
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}

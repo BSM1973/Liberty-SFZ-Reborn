@@ -1,6 +1,14 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.8, JUCE et C++17.
+Instrument virtuel de Liberty Music Software. Version de développement 0.7.9, JUCE et C++17.
+
+## Sortie master — version 0.7.9
+
+Dans le coin supérieur droit, les deux barres montrent les crêtes gauche et droite du signal envoyé au logiciel hôte ou à la sortie de l’application autonome. Elles mesurent le son après le limiteur et la sourdine. La valeur en dB près du potentiomètre indique le réglage de gain.
+
+Glisser sur le potentiomètre ou sur la valeur pour régler le gain de −60 à +12 dB. La molette règle le niveau par pas de 1 dB, ou de 0,1 dB avec Maj. Un double-clic ramène le gain à 0 dB. Le paramètre **Master** reste automatisable dans le logiciel hôte.
+
+Cliquer sur le haut-parleur pour couper ou rétablir le son. Une transition de 5 ms accompagne les changements de gain et de sourdine. Les notes tenues, le délai et la réverbération continuent de jouer pendant la sourdine.
 
 ## Comparaison des macros A/B — version 0.7.8
 
