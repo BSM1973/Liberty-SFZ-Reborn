@@ -79,6 +79,7 @@ target_compile_definitions(Reborn PRIVATE REBORN_FACTORY_ONLY=$<BOOL:${REBORN_FA
 target_compile_definitions(Reborn PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 NOMINMAX=1)
 target_link_libraries(Reborn PRIVATE Faces juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 if(REBORN_FACTORY_ONLY)
+  target_sources(Reborn PRIVATE Source/ExpansionContent.cpp)
   target_link_libraries(Reborn PRIVATE RebornFactoryContent RebornExpansionTrust)
 endif()
 if(MSVC)
@@ -150,7 +151,7 @@ if(REBORN_FACTORY_ONLY)
   if(factory_dir STREQUAL examples_dir AND "Articulations.sfz" IN_LIST REBORN_FACTORY_ENTRIES
        AND "GlassKeys.sfz" IN_LIST REBORN_FACTORY_ENTRIES AND "Alternance.sfz" IN_LIST REBORN_FACTORY_ENTRIES)
     juce_add_console_app(FactoryTest PRODUCT_NAME "Reborn Customer Catalogue Test")
-    target_sources(FactoryTest PRIVATE Tests/Factory.cpp)
+    target_sources(FactoryTest PRIVATE Tests/Factory.cpp Source/ExpansionContent.cpp)
     target_compile_definitions(FactoryTest PRIVATE REBORN_FACTORY_ONLY=1 REBORN_VERSION="${PROJECT_VERSION}"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 NOMINMAX=1)
     target_link_libraries(FactoryTest PRIVATE Faces RebornFactoryContent RebornExpansionTrust juce::juce_audio_utils
