@@ -113,6 +113,9 @@ struct PublisherKeys {
         }
         // A library may be built on an external volume that has no hard links.
         let signatureData = try Data(contentsOf: staged)
+        guard (256...1024).contains(signatureData.count) else {
+            throw Failure("Cette identité utilise une taille de clé incompatible avec le lecteur.")
+        }
         try signatureData.write(to: signature, options: .withoutOverwriting)
     }
 
@@ -159,7 +162,8 @@ struct PublisherKeys {
 
     private func sameFile(_ a: URL, _ b: URL) -> Bool {
         var first = stat(), second = stat()
-        guard Darwin.stat(a.path, &first) == 0, Darwin.stat(b.path, &second) == 0 else { return false }
+        guard fstatat(AT_FDCWD, a.path, &first, 0) == 0,
+              fstatat(AT_FDCWD, b.path, &second, 0) == 0 else { return false }
         return first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 }

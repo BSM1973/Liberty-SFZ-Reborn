@@ -74,16 +74,17 @@ enum PublisherEngine {
         let pack = staging.appendingPathComponent(id, isDirectory: true)
         let content = pack.appendingPathComponent("Content", isDirectory: true)
         try fm.createDirectory(at: content, withIntermediateDirectories: true)
-        let assets = try collect(entries: entries, root: root, work: work, inspector: inspectorURL, progress: progress)
+        let assets = try collect(entries: entries, root: root, work: work, inspector: inspectorURL,
+                                 keys: keys, progress: progress)
         var hashes = [String: String]()
-        for (index, relative) in assets.keys.sorted().enumerated() {
-            guard let input = assets[relative], !keys.containsPrivateMaterial(at: input) else {
-                throw Failure("Une clé privée ne peut pas faire partie des échantillons.")
+        for (index, asset) in assets.sorted(by: { $0.key < $1.key }).enumerated() {
+            guard !keys.containsPrivateMaterial(at: asset.value) else {
+                throw Failure("Une clé privée ne peut pas faire partie de la librairie.")
             }
             progress("Copie des fichiers · \(index + 1) sur \(assets.count)")
-            let target = content.appendingPathComponent(relative)
+            let target = content.appendingPathComponent(asset.key)
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            hashes[relative] = try copyAndHash(input: input, target: target)
+            hashes[asset.key] = try copyAndHash(input: asset.value, target: target)
         }
 
         progress("Signature de la librairie…")
@@ -167,13 +168,13 @@ enum PublisherEngine {
     }
 
     private static func collect(entries: [String], root: URL, work: URL, inspector: URL,
-                                progress: (String) -> Void) throws -> [String: URL] {
+                                keys: PublisherKeys, progress: (String) -> Void) throws -> [String: URL] {
         var assets = [String: URL]()
         var portablePaths = [String: String]()
         func register(_ relative: String, _ url: URL) throws {
             var name = ""
             for part in relative.split(separator: "/") {
-                name += (name.isEmpty ? "" : "/") + part
+                name += (name.isEmpty ? "" : "/") + String(part)
                 let folded = name.precomposedStringWithCanonicalMapping.folding(options: .caseInsensitive,
                                                                                locale: Locale(identifier: "en_US_POSIX"))
                 if let previous = portablePaths[folded], !previous.utf8.elementsEqual(name.utf8) {
@@ -199,7 +200,13 @@ enum PublisherEngine {
             let folder = entry.split(separator: "/").dropLast().map(String.init)
             let records = try String(contentsOf: inventory, encoding: .utf8)
             for record in records.split(separator: "\n") {
-                if record.hasPrefix("mapping ") { continue }
+                if record.hasPrefix("mapping ") {
+                    let original = URL(fileURLWithPath: String(record.dropFirst(8)))
+                    guard !keys.containsPrivateMaterial(at: original) else {
+                        throw Failure("Une clé privée a été référencée dans le SFZ.")
+                    }
+                    continue
+                }
                 guard record.hasPrefix("sample ") else { throw Failure("Inventaire SFZ incomplet pour " + entry) }
                 let sample = try locate(String(record.dropFirst(7)), parent: folder, root: root)
                 guard audioExtensions.contains(sample.url.pathExtension.lowercased()) else {
