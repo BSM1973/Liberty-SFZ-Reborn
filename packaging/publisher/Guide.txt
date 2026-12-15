@@ -1,27 +1,30 @@
-LIBERTY SFZ REBORN — OUTILS ÉDITEUR
+LIBERTY LIBRARY STUDIO — CRÉER UNE LIBRAIRIE POUR LIBERTY SFZ REBORN
 
-Sur ton Mac Apple Silicon (macOS 15+), décompresse le kit. Garde son dossier tools à côté de Liberty-Publisher.command. Ces outils utilisent Python 3.9 ou ultérieur, OpenSSL et les outils d’installation de macOS.
+Sur ton Mac Apple Silicon (macOS 15 ou ultérieur), décompresse le ZIP de Liberty Library Studio dans le Finder. Glisse Liberty Library Studio dans Applications, puis double-clique sur l’application.
 
-1. Préparer ton lecteur commercial (une seule fois)
+1. Retrouver ta clé
 
-Double-clique sur Liberty-Publisher.command et choisis 1. Le Terminal te demande un mot de passe pour protéger ta clé privée. Le Finder sélectionne PublisherPublicKey.pem. C’est le seul fichier à transmettre pour préparer la version commerciale du lecteur. Fais une sauvegarde privée de PublisherPrivateKey.pem et du mot de passe. Le choix 1 retrouve ta clé si elle existe déjà.
+Si tu as déjà créé ta clé avec l’ancien kit, la rubrique « Identité éditeur » affiche « Éditeur reconnu sur ce Mac ». Garde le mot de passe que tu avais choisi. Si c’est ta première utilisation et que tu vois « Créer ma clé… », clique dessus et choisis ton mot de passe. Conserve une sauvegarde privée de tes clés et de ce mot de passe.
 
-La bêta publique reconnaît la démonstration Glass Studio fournie avec elle. Pour reconnaître toutes tes futures librairies, la version commerciale initiale doit être compilée avec ta clé publique.
+2. Créer ton premier installateur Mac
 
-2. Créer une librairie à vendre
+• Fais glisser dans la fenêtre le dossier qui contient tes fichiers SFZ, leurs échantillons et leurs éventuels sous-dossiers de mapping. Tu peux aussi cliquer sur « Choisir un dossier… ». Conserve l’organisation des fichiers dont tes SFZ ont besoin pour jouer.
+• Les instruments trouvés sont cochés. Décoche ceux que tu souhaites écarter. Dans « Nom de la librairie », écris le nom que verront tes clients, par exemple « Piano de feutre ». Pour la première édition, tu peux conserver la version 1.0.0.
+• Clique sur « Créer l’installateur… », choisis un dossier de livraison distinct de ton dossier de sons et saisis le mot de passe de ta clé.
+• Quand « Installateur créé » s’affiche, clique sur « Afficher le PKG » pour retrouver le fichier .pkg à livrer aux clients Mac. « Installer sur ce Mac… » ouvre l’installateur pour l’essayer.
 
-Prépare un dossier regroupant tes SFZ, leurs mappings et leurs échantillons, en gardant les chemins relatifs. Relance Liberty-Publisher.command et choisis 2. Sélectionne le dossier source puis un dossier de livraison distinct. Renseigne le nom commercial, l’identifiant permanent, la version et les SFZ jouables. Le mot de passe de ta clé te sera demandé pour signer le catalogue.
+3. Faire reconnaître tes librairies par le lecteur
 
-Dans le dossier de livraison, le PKG installe la librairie sur Mac. Le sous-dossier portant l’identifiant contient les données déjà signées, communes au Mac et au PC.
+Tu peux créer tes installateurs dès maintenant. Pour jouer tes propres librairies, il te faut une version de Liberty SFZ Reborn qui reconnaît ta signature. Si le lecteur n’a pas encore été associé à ta clé, ouvre le menu (…) de la rubrique « Identité éditeur », clique sur « Exporter ma clé publique… » et transmets le fichier PublisherPublicKey.pem à la personne qui prépare le lecteur. Cette opération se fait une seule fois pour toutes les librairies signées avec cette clé. La clé privée et son mot de passe restent chez toi. La bêta publique d’origine reconnaît l’extension de démonstration Glass Studio.
 
-3. Créer la livraison Windows
+4. Livrer aussi une version Windows
 
-Sur un PC Windows x64 équipé de Python 3 et d’Inno Setup 6.3 ou ultérieur, décompresse le kit éditeur Windows. Copie sur le PC le sous-dossier de données signé à l’étape 2. Dépose ce dossier sur Liberty-Publisher-Windows.cmd. Retrouve l’EXE dans le dossier Installateurs créé à côté de tes données. Pour les grosses banques, conserve l’EXE et tous les volumes .bin ensemble dans le même ZIP de livraison. La clé privée reste sur le Mac.
+Après la création du PKG, clique sur « Dossier pour Windows ». Copie le dossier sélectionné dans le Finder sur un PC Windows x64 équipé de Python 3 et d’Inno Setup 6.3 ou ultérieur. Décompresse sur le PC le kit éditeur Windows, puis dépose le dossier copié sur Liberty-Publisher-Windows.cmd. Le dossier Installateurs créé à côté de tes données contient l’EXE. S’il contient également des volumes .bin, livre-les avec l’EXE dans le même ZIP.
 
-4. Ce que reçoit le client
+5. Chez le client
 
-Le client installe le lecteur compatible une première fois. Pour chaque achat il reçoit seulement le PKG ou la livraison Windows de cette librairie. Une fois l’installation terminée, il quitte puis relance entièrement sa station audio ou l’application autonome. Le nom commercial de la librairie apparaît dans le filtre de la bibliothèque. Le lecteur joue hors ligne. Les clés et les outils éditeur restent chez toi.
+Le client installe ton lecteur compatible une seule fois. À chaque achat, il reçoit l’installateur de la librairie pour son système, quitte sa station audio ou le lecteur autonome, installe la librairie puis rouvre le lecteur. Son nom apparaît dans le filtre de la bibliothèque. Les sons restent disponibles hors ligne.
 
-Pour mettre une librairie à jour, conserve son identifiant et les chemins relatifs des instruments existants, augmente son numéro de version, puis distribue le nouvel installateur. Le client peut conserver et rouvrir ses presets.
+Pour une mise à jour, conserve « Identifiant de la librairie » et les chemins relatifs des instruments déjà vendus, augmente la version puis crée le nouvel installateur. Le client peut ainsi rouvrir ses presets.
 
-La signature du catalogue authentifie ta librairie auprès du lecteur. La signature des installateurs, la notarisation Apple et l’attribution d’une licence par acheteur sont distinctes. Les installateurs de démonstration sont des versions d’essai non signées.
+La signature de contenu permet au lecteur de reconnaître tes sons. Pour une diffusion commerciale, la signature des installateurs et leur notarisation sur Mac se préparent séparément.

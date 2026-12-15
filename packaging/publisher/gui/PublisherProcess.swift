@@ -1,0 +1,53 @@
+import Foundation
+
+/// Runs a bundled or system tool directly, draining both output streams even
+/// when only the last lines are needed to explain a failure.
+enum PublisherProcess {
+    struct Result {
+        let status: Int32
+        let output: String
+    }
+
+    static func run(_ executable: URL, _ arguments: [String], input: Data? = nil) throws -> Result {
+        let command = Process()
+        command.executableURL = executable
+        command.arguments = arguments
+
+        // The small input is written while the read end is still owned by us.
+        // This avoids both a full pipe and SIGPIPE if a tool exits immediately.
+        let stdin = Pipe()
+        defer { try? stdin.fileHandleForReading.close() }
+        if let input = input {
+            guard input.count <= 4096 else {
+                throw NSError(domain: "LibertyLibraryStudio", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Le texte transmis à l’outil est trop long."
+                ])
+            }
+            try stdin.fileHandleForWriting.write(contentsOf: input)
+        }
+        try stdin.fileHandleForWriting.close()
+        command.standardInput = stdin.fileHandleForReading
+
+        let output = Pipe()
+        defer { try? output.fileHandleForReading.close() }
+        command.standardOutput = output.fileHandleForWriting
+        command.standardError = output.fileHandleForWriting
+        try command.run()
+        try output.fileHandleForWriting.close()
+
+        var tail = Data()
+        let limit = 16_384
+        do {
+            while let chunk = try output.fileHandleForReading.read(upToCount: limit), !chunk.isEmpty {
+                tail.append(chunk)
+                if tail.count > limit { tail.removeFirst(tail.count - limit) }
+            }
+        } catch {
+            if command.isRunning { command.terminate() }
+            command.waitUntilExit()
+            throw error
+        }
+        command.waitUntilExit()
+        return Result(status: command.terminationStatus, output: String(decoding: tail, as: UTF8.self))
+    }
+}

@@ -1,0 +1,47 @@
+name: Liberty Library Studio for Mac
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publisher-macos.yml'
+      - 'packaging/publisher/build-studio.sh'
+      - 'packaging/publisher/Studio-Info.plist'
+      - 'packaging/publisher/branding/**'
+      - 'packaging/publisher/gui/**'
+      - 'packaging/publisher/gui-tests/**'
+      - 'cmake/InspectFactoryBank.cpp'
+      - 'Source/Bank.h'
+      - 'Source/Preprocess.h'
+      - 'Source/Stream.h'
+      - 'Examples/Soft.wav'
+      - 'Examples/GlassKeys.sfz'
+
+permissions:
+  contents: read
+
+jobs:
+  publisher:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the SFZ inspector
+        run: |
+          mkdir -p build-studio
+          xcrun clang++ -std=c++17 -O2 -mmacosx-version-min=15.0 \
+            cmake/InspectFactoryBank.cpp -o build-studio/RebornInspectFactory
+      - name: Build Liberty Library Studio
+        run: bash packaging/publisher/build-studio.sh "$PWD/build-studio/RebornInspectFactory" "$PWD/build-studio/out"
+      - name: Test publishing a library with an existing key
+        run: |
+          /usr/bin/ditto -x -k build-studio/out/Liberty-Library-Studio-Mac.zip build-studio/extracted
+          app="$PWD/build-studio/extracted/Liberty Library Studio.app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          bash packaging/publisher/gui-tests/test-studio.sh "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liberty-Library-Studio-Mac
+          path: build-studio/out/Liberty-Library-Studio-Mac.zip
+          if-no-files-found: error
+          compression-level: 0
