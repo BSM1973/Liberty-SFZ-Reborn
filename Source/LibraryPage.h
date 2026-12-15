@@ -3,9 +3,29 @@ int libraryLayer() const { return tab==5 ? target : 0; }
 int activeLibraryId() const { return p.library.indexOf(p.paths[libraryLayer()]); }
 static Box libraryCategory() { return {44,387,315,44}; }
 
-static String categoryName(int index,bool french) {
+int categoryCount() const {
+#if REBORN_FACTORY_ONLY
+    return cats.size()+packNames.size();
+#else
+    return cats.size();
+#endif
+}
+
+int soundCategory(int id) const {
+#if REBORN_FACTORY_ONLY
+    const auto& ref=p.library[id];
+    if(ref.startsWith("pack:")){
+        const int group=packNames.getAllKeys().indexOf(ref.upToFirstOccurrenceOf("/",false,false));
+        if(group>=0)return cats.size()+1+group;
+    }
+#endif
+    return jmin(id,names.size())+1;
+}
+
+String categoryName(int index,bool french) const {
     if(index==0)return french?String::fromUTF8("Toutes les catégories"):String("All categories");
 #if REBORN_FACTORY_ONLY
+    if(index>cats.size())return packNames.getAllValues()[index-cats.size()-1];
     if(index==cats.size())return french?String::fromUTF8("Banques SFZ intégrées"):String("Factory SFZ banks");
 #endif
     if(!french)return cats[index-1];
@@ -47,11 +67,20 @@ static String foldLibraryText(const String& text) {
 void updateLibraryFolders() {
     libraryFolders.clear();
 #if REBORN_FACTORY_ONLY
-    // Factory references use only logical, slash-separated catalogue paths.
+    packNames.clear();
     for(const auto& id:p.library){
-        const auto relative=id.fromFirstOccurrenceOf(":",false,false);
-        const int folderEnd=relative.lastIndexOfChar('/');
-        libraryFolders.add(folderEnd<0 ? String{} : relative.substring(0,folderEnd));
+        if(ExpansionContent::contains(id)){
+            const auto group=id.upToFirstOccurrenceOf("/",false,false);
+            const auto name=ExpansionContent::libraryName(id);
+            packNames.set(group,name);
+            const auto entry=id.substring(group.length()+1);
+            const int slash=entry.lastIndexOfChar('/');
+            libraryFolders.add(slash<0 ? name : name+" / "+entry.substring(0,slash));
+        }else{
+            const auto relative=id.fromFirstOccurrenceOf(":",false,false);
+            const int slash=relative.lastIndexOfChar('/');
+            libraryFolders.add(slash<0 ? String{} : relative.substring(0,slash));
+        }
     }
 #else
     // Use the nearest folder. For identical names and folders, include parents
@@ -97,8 +126,7 @@ void rebuildLibraryIndex() {
     librarySearchIndex.clear();
     librarySearchIndex.ensureStorageAllocated(p.library.size());
     for(int id=0;id<p.library.size();++id){
-        // The reference is the displayed factory name or the entire imported path.
-        const int cat=jmin(id,names.size())+1;
+        const int cat=soundCategory(id);
         librarySearchIndex.add(foldLibraryText(p.library[id]+" "+categoryName(cat,true)+" "+categoryName(cat,false)));
     }
 }
@@ -123,7 +151,7 @@ void filterList() {
             // Pasting an existing reference selects that spelling even when two paths fold alike.
             if(exactPath>=0 && i!=exactPath)continue;
             if(favourites && !p.favs.contains(p.library[i]))continue;
-            if(category && category!=jmin(i,names.size())+1)continue;
+            if(category && category!=soundCategory(i))continue;
             const auto& fields=librarySearchIndex[i];
             if(std::all_of(terms.begin(),terms.end(),[&fields](const String& term){return fields.contains(term);}))
                 rows.push_back(i);
@@ -180,7 +208,7 @@ bool libraryMouse(int x,int y) {
         favourites=!favourites;filterList();
     }else if(libraryCategory().contains(x,y)){
         StringArray options;
-        for(int i=0;i<=cats.size();++i)options.add(categoryName(i));
+        for(int i=0;i<=categoryCount();++i)options.add(categoryName(i));
         menu(options,[this](int i){category=i;filterList();repaint();},libraryCategory(),category);
     }else if(Box(43,480,317,415).contains(x,y)){
         const int row=scroll+(y-480)/83;

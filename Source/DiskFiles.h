@@ -2,6 +2,7 @@
 #include <list>
 #if REBORN_FACTORY_ONLY
 #include "FactoryContent.h"
+#include "ExpansionContent.h"
 #endif
 namespace reborn {
 // Constructed on the loading thread, then owned exclusively by the stream worker.
@@ -17,7 +18,7 @@ struct DiskFiles {
         if(it==open.end()){
             const auto& file=files.at(id);
            #if REBORN_FACTORY_ONLY
-            if(!FactoryContent::isExtractedAsset(file))return false;
+            if(!FactoryContent::isExtractedAsset(file) && !ExpansionContent::isInstalledAsset(file))return false;
            #endif
             std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
             if(!reader)return false;

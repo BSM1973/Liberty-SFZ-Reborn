@@ -4,6 +4,7 @@
 #include <list>
 #if REBORN_FACTORY_ONLY
 #include "FactoryContent.h"
+#include "ExpansionContent.h"
 #endif
 
 namespace reborn {
@@ -95,7 +96,7 @@ private:
         if (path.isEmpty()) return false;
         const juce::File file(path);
        #if REBORN_FACTORY_ONLY
-        if (!FactoryContent::isExtractedAsset(file)) return false;
+        if (!FactoryContent::isExtractedAsset(file) && !ExpansionContent::isInstalledAsset(file)) return false;
        #endif
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();

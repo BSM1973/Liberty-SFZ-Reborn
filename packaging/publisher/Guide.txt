@@ -1,0 +1,27 @@
+LIBERTY SFZ REBORN — OUTILS ÉDITEUR
+
+Sur ton Mac Apple Silicon (macOS 15+), décompresse le kit. Garde son dossier tools à côté de Liberty-Publisher.command. Ces outils utilisent Python 3.9 ou ultérieur, OpenSSL et les outils d’installation de macOS.
+
+1. Préparer ton lecteur commercial (une seule fois)
+
+Double-clique sur Liberty-Publisher.command et choisis 1. Le Terminal te demande un mot de passe pour protéger ta clé privée. Le Finder sélectionne PublisherPublicKey.pem. C’est le seul fichier à transmettre pour préparer la version commerciale du lecteur. Fais une sauvegarde privée de PublisherPrivateKey.pem et du mot de passe. Le choix 1 retrouve ta clé si elle existe déjà.
+
+La bêta publique reconnaît la démonstration Glass Studio fournie avec elle. Pour reconnaître toutes tes futures librairies, la version commerciale initiale doit être compilée avec ta clé publique.
+
+2. Créer une librairie à vendre
+
+Prépare un dossier regroupant tes SFZ, leurs mappings et leurs échantillons, en gardant les chemins relatifs. Relance Liberty-Publisher.command et choisis 2. Sélectionne le dossier source puis un dossier de livraison distinct. Renseigne le nom commercial, l’identifiant permanent, la version et les SFZ jouables. Le mot de passe de ta clé te sera demandé pour signer le catalogue.
+
+Dans le dossier de livraison, le PKG installe la librairie sur Mac. Le sous-dossier portant l’identifiant contient les données déjà signées, communes au Mac et au PC.
+
+3. Créer la livraison Windows
+
+Sur un PC Windows x64 équipé de Python 3 et d’Inno Setup 6.3 ou ultérieur, décompresse le kit éditeur Windows. Copie sur le PC le sous-dossier de données signé à l’étape 2. Dépose ce dossier sur Liberty-Publisher-Windows.cmd. Retrouve l’EXE dans le dossier Installateurs créé à côté de tes données. Pour les grosses banques, conserve l’EXE et tous les volumes .bin ensemble dans le même ZIP de livraison. La clé privée reste sur le Mac.
+
+4. Ce que reçoit le client
+
+Le client installe le lecteur compatible une première fois. Pour chaque achat il reçoit seulement le PKG ou la livraison Windows de cette librairie. Une fois l’installation terminée, il quitte puis relance entièrement sa station audio ou l’application autonome. Le nom commercial de la librairie apparaît dans le filtre de la bibliothèque. Le lecteur joue hors ligne. Les clés et les outils éditeur restent chez toi.
+
+Pour mettre une librairie à jour, conserve son identifiant et les chemins relatifs des instruments existants, augmente son numéro de version, puis distribue le nouvel installateur. Le client peut conserver et rouvrir ses presets.
+
+La signature du catalogue authentifie ta librairie auprès du lecteur. La signature des installateurs, la notarisation Apple et l’attribution d’une licence par acheteur sont distinctes. Les installateurs de démonstration sont des versions d’essai non signées.

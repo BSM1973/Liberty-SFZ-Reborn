@@ -45,6 +45,8 @@ float play(Plugin& p,int note){
     return peak;
 }
 
+#include "Expansion.h"
+
 // This fixture uses the stock SFZ catalogue; private content is tested through
 // VST3HostTest --catalogue-smoke without presuming the owner's note mapping.
 void run(const File& external,const File& folder,const File& previewFolder){
@@ -202,11 +204,21 @@ int main(int argc,char** argv){
     try{
         require(argc==2 || argc==3,"Expected existing Articulations.sfz and optional preview folder");
         ScopedJuceInitialiser_GUI gui;
-        const File external(arg(1));
-        require(external.existsAsFile(),"Missing author-edition SFZ fixture");
         const auto temp=File::getSpecialLocation(File::tempDirectory).getChildFile("Reborn-"+Uuid().toString());
         require(temp.createDirectory().wasOk(),"Cannot create temporary test folder");
         const ScopeGuard cleanup{[&]{temp.deleteRecursively();}};
+        if(argc==3 && arg(1)=="--missing-expansion"){
+            beforeExpansionInstall(File::getCurrentWorkingDirectory().getChildFile(arg(2)));
+            std::cout<<"Missing library preserved in pre-install DAW autosave\n";
+            return 0;
+        }
+        if(arg(1)=="--installed-expansion"){
+            installedExpansion(temp,argc==3?File::getCurrentWorkingDirectory().getChildFile(arg(2)):File{});
+            std::cout<<"Installed Glass Studio discovery, MIDI, preset and session recall, and content integrity passed\n";
+            return 0;
+        }
+        const File external(arg(1));
+        require(external.existsAsFile(),"Missing author-edition SFZ fixture");
         run(external,temp,argc==3?File(arg(2)):File{});
         std::cout<<"Customer catalogue, MIDI, UI import policy and session/preset recall passed\n";
         return 0;

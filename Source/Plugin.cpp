@@ -3,6 +3,7 @@
 #include "BinaryData.h"
 #if REBORN_FACTORY_ONLY
 #include "FactoryContent.h"
+#include "ExpansionContent.h"
 #endif
 #include "PresetPaths.h"
 #include "FolderRelink.h"
@@ -63,12 +64,13 @@ public:
     auto files=names;
     #if REBORN_FACTORY_ONLY
     files.addArray(FactoryContent::ids());
+    files.addArray(ExpansionContent::ids());
     #endif
     return files;
  }
  static bool includedSound(const String& id){
     #if REBORN_FACTORY_ONLY
-    if(FactoryContent::contains(id))return true;
+    if(FactoryContent::contains(id) || ExpansionContent::contains(id))return true;
     #endif
     return names.contains(id);
  }
@@ -99,6 +101,9 @@ public:
     std::shared_ptr<const FolderMaps> directFolders;
     std::array<bool,4> located{};
  };
+ // Preserve the host's session while a purchased library is missing. The live
+ // rack remains playable; a successful bank or preset selection supersedes it.
+ MemoryBlock pendingPackSession;
  std::optional<Recovery> recovery;
  bool repairing=false;
  std::uint64_t relinkSerial=0; // Guarded by ui. Each offer has its own chooser identity.
@@ -344,7 +349,7 @@ public:
     if(!isPositiveAndBelow(i,library.size()))return {};
     if(i<names.size())return names[i];
     #if REBORN_FACTORY_ONLY
-    return FactoryContent::label(library[i]);
+    return ExpansionContent::contains(library[i]) ? ExpansionContent::label(library[i]) : FactoryContent::label(library[i]);
     #else
     return File(library[i]).getFileNameWithoutExtension();
     #endif
@@ -425,7 +430,8 @@ public:
             if(id>=0)next=demo(id);
             else{
                 #if REBORN_FACTORY_ONLY
-                auto source=FactoryContent::sourceFor(path);
+                const bool expansion=ExpansionContent::contains(path);
+                auto source=expansion ? ExpansionContent::sourceFor(path) : FactoryContent::sourceFor(path);
                 #else
                 if(!localBankReference(path))throw std::runtime_error("Missing SFZ");
                 const File sfz(path);
@@ -439,7 +445,7 @@ public:
                 next=parse(std::move(source),[&](string file){
                     const auto ref=String::fromUTF8(file.c_str());
                     #if REBORN_FACTORY_ONLY
-                    const auto f=FactoryContent::sampleFor(path,ref);
+                    const auto f=expansion ? ExpansionContent::sampleFor(path,ref) : FactoryContent::sampleFor(path,ref);
                     const auto unreadable=SampleFault::unreadableSource;
                     #else
                     const auto [f,mapped]=sampleFile(sfz,ref,folders);
@@ -631,7 +637,14 @@ public:
     const bool checkAssigned=isPositiveAndBelow(checkLayer,4) && localBankReference(wanted[checkLayer]);
     const bool residentFiles=checkAssigned || (recall && std::any_of(wanted.begin(),wanted.end(),localBankReference));
     if(wanted==previous && !residentFiles && !retry){
-        if(!recall){status="READY";return;}
+        if(!recall){
+            status="READY";
+            if(!pendingPackSession.isEmpty()){
+                pendingPackSession.reset();
+                catalogueChangedMessage->request();
+            }
+            return;
+        }
         std::array<Bank,4> unchanged;
         if(finishLoad(wanted,unchanged,recall,folders))return;
     }
@@ -795,11 +808,13 @@ public:
     const bool comparePatch=recall && !recall->userRelink && !hostRecall && !pathsChanged;
     MemoryBlock before,after;
     if(comparePatch)writeState(before,true);
+    const bool replacingPending=!pendingPackSession.isEmpty();
     if(!commitLoad(wanted,banks,recall,folders))return false;
+    pendingPackSession.reset();
     if(comparePatch)writeState(after,true);
     if(recall && recall->userRelink)catalogueChangedMessage->request();
     else if(hostRecall)catalogueChangedMessage->cancel();
-    else if(pathsChanged || foldersChanged || before!=after)catalogueChangedMessage->request();
+    else if(replacingPending || pathsChanged || foldersChanged || before!=after)catalogueChangedMessage->request();
     return true;
  }
  void apply(const Recall& state){
@@ -988,7 +1003,12 @@ public:
  }
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset,const File& presetFile={}){
-    ScopedLock guard(ui);XmlElement x("Reborn");
+    ScopedLock guard(ui);
+    if(!preset && !pendingPackSession.isEmpty()){
+        dest=pendingPackSession;
+        return;
+    }
+    XmlElement x("Reborn");
     const bool portable=!factoryOnly && preset && presetFile!=File{};
     x.setAttribute("bank",paths[0]);
     if(portable)PresetPaths::writeHint(x,paths[0],presetFile);
@@ -1076,13 +1096,17 @@ public:
     state->xy[0]=bounded(x->getDoubleAttribute("x",.5),0,1);
     state->xy[1]=bounded(x->getDoubleAttribute("y",.5),0,1);
     Paths wanted{x->getStringAttribute("bank")};
-    // Factory presets address logical bank IDs. A file hint or alternate sample
-    // folder belongs to the authoring edition and must never reach path resolution.
+    // A logical expansion ID can outlive a local installation. It may be
+    // retained by the host but only an installed ID may reach the bank loader.
     const auto fixedReference=[&](const XmlElement& node,const String& id){
-        if(!factoryOnly || ((id.isEmpty() || includedSound(id)) && !node.hasAttribute("relativePath")
-                            && !node.getChildByName("sampleFolder")))return true;
+        if(!factoryOnly)return true;
+        bool valid=id.isEmpty() || includedSound(id);
+        #if REBORN_FACTORY_ONLY
+        valid=valid || ExpansionContent::isBankId(id);
+        #endif
+        if(valid && !node.hasAttribute("relativePath") && !node.getChildByName("sampleFolder"))return true;
         if(status!="LOADING")status=french?String::fromUTF8("Cette banque ne fait pas partie du catalogue.")
-                                        :String("This bank is outside the factory library.");
+                                        :String("This bank is outside the instrument catalogue.");
         return false;
     };
     if(!fixedReference(*x,wanted[0]))return false;
@@ -1140,6 +1164,39 @@ public:
     }
     if(opening && !presetOpenCurrent(*opening))return false;
     if(wanted[0].isEmpty())return false;
+    #if REBORN_FACTORY_ONLY
+    // All four layer references and their path hints have now been validated.
+    for(const auto& ref:wanted){
+        if(!ExpansionContent::isBankId(ref) || ExpansionContent::contains(ref))continue;
+        if(!preset){
+            // Preserve only normal customer-session children. Installed files
+            // are always rediscovered by the player, never restored from XML.
+            x->setAttribute("bank",wanted[0]);
+            for(auto* child=x->getFirstChildElement();child!=nullptr;){
+                auto* next=child->getNextElement();
+                if(child->hasTagName("layer") || child->hasTagName("macroBanks")){
+                    child->deleteAllChildElements();
+                }else{
+                    x->removeChildElement(child,true);
+                }
+                child=next;
+            }
+            for(const auto& star:state->catalogue->stars)
+                if(includedSound(star) || ExpansionContent::isBankId(star))
+                    x->createNewChildElement("fav")->setAttribute("path",star);
+            copyXmlToBinary(*x,pendingPackSession);
+            ++generation;
+            requested=paths;
+            recallPending=false;
+            repairing=false;
+        }
+        const auto pack=ref.substring(5).upToFirstOccurrenceOf("/",false,false);
+        if(!preset || status!="LOADING")
+            status=french ? String::fromUTF8("Installez ou mettez à jour la bibliothèque ")+pack+String::fromUTF8(", puis relancez votre station audio.")
+                          : "Install or update library "+pack+", then restart your audio host.";
+        return false;
+    }
+    #endif
     for(const auto& path:wanted){
         if(path.isEmpty())continue;
         if(!includedSound(path)&&!savedBankReference(path))return false;

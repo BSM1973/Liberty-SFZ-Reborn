@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LibertySFZReborn VERSION 0.8.0 LANGUAGES C CXX)
+project(LibertySFZReborn VERSION 0.9.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 add_executable(EngineTest Tests/Engine.cpp)
@@ -59,6 +59,8 @@ option(REBORN_FACTORY_ONLY "Build the customer instrument with an embedded, fixe
 if(REBORN_FACTORY_ONLY)
   include(cmake/FactoryContent.cmake)
   reborn_add_factory_content()
+  include(cmake/ExpansionTrust.cmake)
+  reborn_add_expansion_trust()
 endif()
 juce_add_binary_data(Faces SOURCES Art/p0.png Art/p1.png Art/p2.png Art/p3.png Art/p4.png)
 juce_add_plugin(Reborn
@@ -77,7 +79,7 @@ target_compile_definitions(Reborn PRIVATE REBORN_FACTORY_ONLY=$<BOOL:${REBORN_FA
 target_compile_definitions(Reborn PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 NOMINMAX=1)
 target_link_libraries(Reborn PRIVATE Faces juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 if(REBORN_FACTORY_ONLY)
-  target_link_libraries(Reborn PRIVATE RebornFactoryContent)
+  target_link_libraries(Reborn PRIVATE RebornFactoryContent RebornExpansionTrust)
 endif()
 if(MSVC)
   target_compile_options(Reborn PRIVATE /utf-8 /bigobj)
@@ -151,11 +153,19 @@ if(REBORN_FACTORY_ONLY)
     target_sources(FactoryTest PRIVATE Tests/Factory.cpp)
     target_compile_definitions(FactoryTest PRIVATE REBORN_FACTORY_ONLY=1 REBORN_VERSION="${PROJECT_VERSION}"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 NOMINMAX=1)
-    target_link_libraries(FactoryTest PRIVATE Faces RebornFactoryContent juce::juce_audio_utils
+    target_link_libraries(FactoryTest PRIVATE Faces RebornFactoryContent RebornExpansionTrust juce::juce_audio_utils
         juce::juce_dsp juce::juce_recommended_config_flags)
     if(MSVC)
       target_compile_options(FactoryTest PRIVATE /utf-8 /bigobj)
     endif()
+    add_custom_target(VerifyMissingDemoLibrary
+      COMMAND "$<TARGET_FILE:FactoryTest>" --missing-expansion "${CMAKE_CURRENT_BINARY_DIR}/expansion-session.state"
+      DEPENDS FactoryTest VERBATIM)
+    add_custom_target(VerifyInstalledDemoLibrary
+      COMMAND "$<TARGET_FILE:FactoryTest>" --installed-expansion "${CMAKE_CURRENT_BINARY_DIR}/expansion-session.state"
+      COMMAND "$<TARGET_FILE:VST3HostTest>" "${reborn_vst3_bundle}" "pack:glass-studio/GlassKeys.sfz"
+              "${CMAKE_CURRENT_SOURCE_DIR}/Examples/GlassKeys.sfz"
+      DEPENDS FactoryTest VST3HostTest VERBATIM)
     add_test(NAME FactoryCatalogue COMMAND FactoryTest "${example_sfz}" "${CMAKE_CURRENT_BINARY_DIR}/factory-preview")
     set_tests_properties(FactoryCatalogue PROPERTIES TIMEOUT 90)
     add_test(NAME VST3Host COMMAND VST3HostTest "${reborn_vst3_bundle}" "factory:Articulations.sfz" "${example_sfz}")
@@ -166,3 +176,24 @@ else()
   add_test(NAME VST3Host COMMAND VST3HostTest "${reborn_vst3_bundle}" "${example_sfz}")
 endif()
 set_tests_properties(VST3Host PROPERTIES TIMEOUT 90)
+
+if(REBORN_FACTORY_ONLY)
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  set(packaging_dir "${CMAKE_CURRENT_SOURCE_DIR}/packaging")
+  add_custom_target(RebornDemoLibrary
+    COMMAND "${Python3_EXECUTABLE}" "${packaging_dir}/build-library.py" --inspector "$<TARGET_FILE:RebornInspectFactory>"
+            --source "${CMAKE_CURRENT_SOURCE_DIR}/Examples" --id glass-studio --name "Glass Studio" --version 1.0.0
+            --entry GlassKeys.sfz --entry Alternance.sfz --output "${CMAKE_CURRENT_BINARY_DIR}/packs" --demo
+    DEPENDS RebornInspectFactory VERBATIM)
+  if(APPLE OR WIN32)
+    if(APPLE)
+      set(publisher_platform Mac)
+    else()
+      set(publisher_platform Windows)
+    endif()
+    add_custom_target(RebornPublisherKit
+      COMMAND "${Python3_EXECUTABLE}" "${packaging_dir}/publisher/make-kit.py"
+              "${publisher_platform}" "$<TARGET_FILE:RebornInspectFactory>" "${CMAKE_CURRENT_BINARY_DIR}/publisher"
+      DEPENDS RebornInspectFactory VERBATIM)
+  endif()
+endif()

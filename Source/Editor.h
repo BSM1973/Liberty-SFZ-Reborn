@@ -16,6 +16,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  int lastCategory=-1,lastActiveId=-2,lastLibraryLayer=-1;
  std::uint64_t lastLibraryRevision=0;
  StringArray libraryFolders,librarySearchIndex;
+#if REBORN_FACTORY_ONLY
+ StringPairArray packNames;
+#endif
  String lastQuery;
  StringArray lastStars;
  bool lastFavourites=false;
@@ -279,13 +282,14 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             g.setColour(cyan);g.fillEllipse(422.f,265.f,8.f,8.f);
             const auto source=p.selected<names.size() ? tr("MOTEUR  /  DÉMONSTRATION","SAMPLE ENGINE   /   DEMO SOURCE")
 #if REBORN_FACTORY_ONLY
+                : ExpansionContent::contains(p.paths[0]) ? tr("MOTEUR  /  EXTENSION","SAMPLE ENGINE   /   EXPANSION")
                 : tr("MOTEUR  /  BANQUE INTÉGRÉE","SAMPLE ENGINE   /   FACTORY BANK");
 #else
                 : tr("MOTEUR  /  SFZ","SAMPLE ENGINE   /   SFZ");
 #endif
             text(g,{440,252,782,32},source,18,cyan,false,true);
             text(g,{422,284,798,52},p.label(p.selected),48,white,true,true);
-            text(g,{424,337,798,26},categoryName(jmin(names.size(),p.selected)+1),18,white,false,true);
+            text(g,{424,337,798,26},categoryName(soundCategory(p.selected)),18,white,false,true);
         }
         const int shownRegion=displayedRegion();
         if(shownRegion<0)return;
@@ -383,7 +387,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     if(tab==2 && modulationWheel(x,y,w.deltaY)){p.publish();return;}
     if(libraryCategory().contains(x,y) && w.deltaY!=0){
-        category=jlimit(0,cats.size(),category+(w.deltaY>0?1:-1));
+        category=jlimit(0,categoryCount(),category+(w.deltaY>0?1:-1));
         scroll=0;filterList();repaint();return;
     }
     if(Box(43,480,317,415).contains(x,y) && w.deltaY!=0){

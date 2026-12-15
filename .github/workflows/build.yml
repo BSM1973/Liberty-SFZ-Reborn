@@ -33,6 +33,33 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/windows.ps1 -Artifacts build/Reborn_artefacts/Release -Version $env:REBORN_VERSION -OutputDir build/installers -TestInstall
+      - name: Prepare the independent Glass Studio library and author tools
+        run: cmake --build build --config Release --target RebornDemoLibrary RebornPublisherKit
+      - name: Preserve projects that need an uninstalled library
+        run: cmake --build build --config Release --target VerifyMissingDemoLibrary
+      - name: Install Glass Studio on macOS
+        if: runner.os == 'macOS'
+        run: bash packaging/library-macos.sh build/packs/glass-studio build/library-installers --test-install
+      - name: Install Glass Studio on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/library-windows.ps1 -Pack build/packs/glass-studio -OutputDir build/library-installers -TestInstall
+      - name: Play the installed library and reopen its session in the VST3 host
+        run: cmake --build build --config Release --target VerifyInstalledDemoLibrary
+      - name: Check that uninstalling one Windows library preserves other sounds and presets
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/library-windows.ps1 -Pack build/packs/glass-studio -OutputDir build/library-installers -TestUninstall
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liberty-SFZ-Reborn-Glass-Studio-${{ runner.os }}
+          path: build/library-installers/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liberty-SFZ-Reborn-Publisher-${{ runner.os }}
+          path: build/publisher/*.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: Liberty-SFZ-Reborn-Installer-${{ runner.os }}

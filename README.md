@@ -1,16 +1,33 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software · version 0.8.0 · JUCE et C++17.
+Instrument virtuel de Liberty Music Software · version 0.9.0 · JUCE et C++17.
 
 ## Édition client
 
-L’instrument joue les sons compilés dans son catalogue. L’acheteur peut chercher un son, le marquer en favori, superposer quatre couches, programmer ses effets et enregistrer ses propres presets `.reborn`. Les presets et les projets rappellent les banques par leur identifiant dans le catalogue. Le bouton **Ouvrir un preset…** et le glisser-déposer acceptent les presets. Le lecteur refuse les SFZ externes, y compris les chemins enregistrés dans une ancienne session.
+L’instrument joue les sons embarqués et les librairies Liberty installées sur l’ordinateur. L’acheteur peut chercher un son, le marquer en favori, superposer quatre couches, programmer ses effets et enregistrer ses propres presets `.reborn`. Les presets et les projets rappellent les banques par leur identifiant dans le catalogue. Le bouton **Ouvrir un preset…** et le glisser-déposer acceptent les presets. Le lecteur refuse les SFZ externes, y compris les chemins enregistrés dans une ancienne session.
 
 Le catalogue du build public comprend les cinq sons de démonstration et quatre banques SFZ intégrées, **GlassKeys**, **Alternance**, **Articulations** et **Boucles**. Pour un essai, sélectionner **Articulations** et jouer le do central (note MIDI 60). Le preset **Glass Split.reborn**, dans l’archive **Liberty-SFZ-Reborn-Catalogue**, combine deux banques incluses. Jouer les notes MIDI 59 et 60, puis répéter la 60 pour entendre l’alternance.
 
 Les installateurs de test se trouvent dans le dernier build vert de **Native instrument**. Le PKG est destiné aux Mac Apple Silicon sous macOS 15 ou ultérieur et installe AU, VST3 et Standalone. L’EXE Windows x64 installe VST3 et Standalone. Ces installateurs de bêta sont non signés et le PKG devra être notarisé avant la distribution commerciale.
 
-## Préparer le catalogue des acheteurs
+## Installer une librairie achetée
+
+Le client installe d’abord **Liberty SFZ Reborn 0.9.0** ou un lecteur commercial compatible. Chaque librairie dispose ensuite de son propre installateur. Le PKG Mac et l’EXE Windows ajoutent uniquement les sons de cette librairie. Si la station audio est ouverte, la quitter entièrement puis la relancer. Dans **Bibliothèque**, ouvrir **Toutes les catégories** et choisir le nom commercial de la librairie. Les sons restent disponibles hors ligne dans l’AU, le VST3 et le Standalone selon la plateforme.
+
+Pour essayer, télécharger l’installateur indépendant **Glass Studio 1.0.0**, rouvrir le lecteur et choisir **Glass Studio**. Cette démonstration utilise deux SFZ d’exemple également présents dans le catalogue embarqué. En sélectionnant le filtre Glass Studio, on joue les copies fournies par l’installateur de la librairie. Après désinstallation, le plug-in et les autres librairies restent disponibles. La banque à réinstaller est indiquée si elle manque au rappel du projet.
+
+## Vendre ses propres librairies
+
+Le kit auteur se télécharge dans le build **Native instrument**, sous **Liberty-SFZ-Reborn-Publisher-macOS** et **Liberty-SFZ-Reborn-Publisher-Windows**. Extraire les ZIP jusqu’au fichier de lancement et au dossier **tools**. Le fichier **Guide.txt** accompagne le kit.
+
+1. Sur le Mac de l’éditeur, ouvrir **Liberty-Publisher.command** et choisir **1. Préparer ou retrouver ma clé publique**. La clé privée protégée par mot de passe reste sur le Mac. Sauvegarder la clé privée et son mot de passe pour les futures sorties.
+2. Préparer une seule fois le lecteur commercial avec **PublisherPublicKey.pem**. La compilation reconnaît ce fichier public dans `packaging/PublisherPublicKey.pem` ou via `-DREBORN_PUBLISHER_PUBLIC_KEY=/chemin/PublisherPublicKey.pem`. Le lecteur public de démonstration sans cette clé reconnaît uniquement l’extension de démonstration approuvée.
+3. Pour chaque produit, choisir **2. Créer une librairie et son installateur Mac**. Choisir le dossier source, les SFZ jouables, le nom commercial et la version. Le kit signe le catalogue, copie les échantillons référencés et produit le PKG Mac. Le dossier signé peut ensuite être transféré sur un PC et déposé sur **Liberty-Publisher-Windows.cmd** pour créer l’EXE avec Inno Setup. La clé privée reste sur le Mac.
+4. Livrer le PKG ou le ZIP Windows à l’acheteur. Si la livraison Windows contient des fichiers `.bin`, les placer dans le même ZIP que l’EXE. Pour une mise à jour, garder l’identifiant du produit et les chemins relatifs des instruments déjà vendus, puis augmenter la version. Une fois la clé de l’éditeur intégrée au lecteur, la sortie de nouvelles banques ne demande aucune compilation du plug-in.
+
+Les outils auteur travaillent dans un dossier privé. Le lecteur vérifie l’origine du catalogue et l’intégrité des fichiers utilisés. Le système fonctionne sans serveur de licences et sans activation individuelle. La signature de contenu est distincte de la signature et de la notarisation des installateurs.
+
+## Modifier les sons embarqués du lecteur
 
 Sur ta machine de production, placer les SFZ, leurs fichiers inclus et leurs échantillons dans un dossier privé. Conserver les sous-dossiers et les références relatives. Cette commande prépare par exemple un piano et une basse sous macOS ou dans un shell Bash.
 
@@ -21,7 +38,7 @@ cmake -S . -B build-client -DCMAKE_BUILD_TYPE=Release -DREBORN_FACTORY_ONLY=ON \
 cmake --build build-client --config Release --target Reborn_All
 ~~~
 
-`REBORN_FACTORY_ENTRIES` est la liste des SFZ autorisés, chacun désigné par son chemin relatif au dossier privé. Le constructeur intègre leurs mappings et les échantillons référencés aux binaires. Une mise à jour conserve les presets existants si les banques gardent leurs identifiants. Pour ajouter une nouvelle banque aux acheteurs, ajouter son entrée et reconstruire la version à distribuer. Conserver les banques commerciales hors du dépôt GitHub public. Ce mécanisme limite le chargement de sons par le lecteur. Les échantillons distribués ne sont pas chiffrés. L’archive compressée embarquée doit peser moins de 2 Gio.
+`REBORN_FACTORY_ENTRIES` est la liste des SFZ autorisés, chacun désigné par son chemin relatif au dossier privé. Le constructeur intègre leurs mappings et les échantillons référencés aux binaires. Une mise à jour conserve les presets existants si les banques gardent leurs identifiants. Pour modifier le contenu inclus dans le lecteur lui-même, ajouter son entrée et reconstruire le plug-in. Les librairies installées séparément suivent le processus de vente ci-dessus. Conserver les banques commerciales hors du dépôt GitHub public. Ce mécanisme limite le chargement de sons par le lecteur. Les échantillons distribués ne sont pas chiffrés. L’archive compressée embarquée doit peser moins de 2 Gio.
 
 ## Édition auteur et anciennes sessions
 
