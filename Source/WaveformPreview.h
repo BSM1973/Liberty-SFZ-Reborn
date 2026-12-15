@@ -2,6 +2,9 @@
 #include "Bank.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <list>
+#if REBORN_FACTORY_ONLY
+#include "FactoryContent.h"
+#endif
 
 namespace reborn {
 // Entries are selected on the message thread. A disk job owns its decoder and
@@ -90,9 +93,13 @@ private:
 
     static bool readFile(const juce::String& path, FrameRange range, Data& data) {
         if (path.isEmpty()) return false;
+        const juce::File file(path);
+       #if REBORN_FACTORY_ONLY
+        if (!FactoryContent::isExtractedAsset(file)) return false;
+       #endif
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
-        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(juce::File(path)));
+        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
         if (!reader || reader->lengthInSamples < range.limit) return false;
         const int channels = reader->numChannels > 1 ? 2 : 1;
         juce::AudioBuffer<float> buffer(channels,16384);

@@ -1,17 +1,31 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software. Version de développement 0.7.21, JUCE et C++17.
+Instrument virtuel de Liberty Music Software · version 0.8.0 · JUCE et C++17.
 
-## Installer la version d’essai 0.7.21
+## Édition client
 
-Dans le dernier build vert de **Native instrument**, télécharger l’archive **Liberty-SFZ-Reborn-Installer-macOS** ou **Liberty-SFZ-Reborn-Installer-Windows**, puis la décompresser. Ces installateurs sont destinés aux essais en studio. Le PKG n’a pas de signature Developer ID Installer ni de notarisation Apple. Le programme d’installation Windows n’a pas de signature Authenticode.
+L’instrument joue les sons compilés dans son catalogue. L’acheteur peut chercher un son, le marquer en favori, superposer quatre couches, programmer ses effets et enregistrer ses propres presets `.reborn`. Les presets et les projets rappellent les banques par leur identifiant dans le catalogue. Le bouton **Ouvrir un preset…** et le glisser-déposer acceptent les presets. Le lecteur refuse les SFZ externes, y compris les chemins enregistrés dans une ancienne session.
 
-| Système de la version d’essai | Fichier à ouvrir | Formats installés |
-| --- | --- | --- |
-| macOS 15 ou ultérieur sur Apple Silicon | `Liberty-SFZ-Reborn-0.7.21-macOS.pkg` | AU pour Logic, VST3 et application autonome dans Applications |
-| Windows x64 | `Liberty-SFZ-Reborn-0.7.21-Windows-x64-Setup.exe` | VST3 et application autonome |
+Le catalogue du build public comprend les cinq sons de démonstration et quatre banques SFZ intégrées, **GlassKeys**, **Alternance**, **Articulations** et **Boucles**. Pour un essai, sélectionner **Articulations** et jouer le do central (note MIDI 60). Le preset **Glass Split.reborn**, dans l’archive **Liberty-SFZ-Reborn-Catalogue**, combine deux banques incluses. Jouer les notes MIDI 59 et 60, puis répéter la 60 pour entendre l’alternance.
 
-Pour un premier essai, créer une piste instrument dans la station audio et y charger **Liberty SFZ Reborn**. Ouvrir un SFZ que l’on connaît, jouer au clavier à plusieurs vélocités puis enregistrer, fermer et rouvrir le projet. Vérifier que la banque, les réglages et le rendu audio sont retrouvés. Le kit **Glass Split**, fourni dans l’archive **Liberty-SFZ-Reborn-Portable-Example**, permet aussi de vérifier les deux couches dès les notes MIDI 59 et 60.
+Les installateurs de test se trouvent dans le dernier build vert de **Native instrument**. Le PKG est destiné aux Mac Apple Silicon sous macOS 15 ou ultérieur et installe AU, VST3 et Standalone. L’EXE Windows x64 installe VST3 et Standalone. Ces installateurs de bêta sont non signés et le PKG devra être notarisé avant la distribution commerciale.
+
+## Préparer le catalogue des acheteurs
+
+Sur ta machine de production, placer les SFZ, leurs fichiers inclus et leurs échantillons dans un dossier privé. Conserver les sous-dossiers et les références relatives. Cette commande prépare par exemple un piano et une basse sous macOS ou dans un shell Bash.
+
+~~~sh
+cmake -S . -B build-client -DCMAKE_BUILD_TYPE=Release -DREBORN_FACTORY_ONLY=ON \
+  -DREBORN_FACTORY_DIR="/Volumes/Studio/Catalogue Liberty" \
+  "-DREBORN_FACTORY_ENTRIES=Pianos/Piano feutré.sfz;Basses/Sub.sfz"
+cmake --build build-client --config Release --target Reborn_All
+~~~
+
+`REBORN_FACTORY_ENTRIES` est la liste des SFZ autorisés, chacun désigné par son chemin relatif au dossier privé. Le constructeur intègre leurs mappings et les échantillons référencés aux binaires. Une mise à jour conserve les presets existants si les banques gardent leurs identifiants. Pour ajouter une nouvelle banque aux acheteurs, ajouter son entrée et reconstruire la version à distribuer. Conserver les banques commerciales hors du dépôt GitHub public. Ce mécanisme limite le chargement de sons par le lecteur. Les échantillons distribués ne sont pas chiffrés. L’archive compressée embarquée doit peser moins de 2 Gio.
+
+## Édition auteur et anciennes sessions
+
+Une compilation séparée avec `-DREBORN_FACTORY_ONLY=OFF` donne accès à l’import libre des SFZ pour les écouter et les préparer. Les sessions et presets de la bêta 0.7.21 qui pointent vers des SFZ personnels nécessitent cette édition ou la bêta d’origine. Les deux configurations utilisent les mêmes identifiants de plug-in et noms de fichiers. Pour travailler avec les deux, conserver l’édition auteur Standalone dans un dossier séparé. Les sections historiques ci-dessous décrivent notamment les fonctions d’import et de relocalisation de l’édition auteur.
 
 ## Rouvrir un projet dont les banques et les prises ont été séparées — version 0.7.20
 

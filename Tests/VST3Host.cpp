@@ -37,13 +37,13 @@ std::unique_ptr<XmlElement> hostState(AudioPluginInstance& instance){
     return xml;
 }
 
-MemoryBlock sessionWithBank(AudioPluginInstance& instance,const File& bank){
+MemoryBlock sessionWithBank(AudioPluginInstance& instance,const String& bank){
     auto host=hostState(instance);
     auto patch=processorState(*host);
-    patch->setAttribute("bank",bank.getFullPathName());
+    patch->setAttribute("bank",bank);
     auto* layer=patch->getChildByName("layer");
     require(layer!=nullptr,"Missing layer A");
-    layer->setAttribute("path",bank.getFullPathName());
+    layer->setAttribute("path",bank);
     MemoryBlock component,state;
     AudioProcessor::copyXmlToBinary(*patch,component);
     auto* node=host->getChildByName("IComponent");
@@ -53,14 +53,14 @@ MemoryBlock sessionWithBank(AudioPluginInstance& instance,const File& bank){
     return state;
 }
 
-void restoreAndWait(AudioPluginInstance& instance,const MemoryBlock& state,const File& bank){
+void restoreAndWait(AudioPluginInstance& instance,const MemoryBlock& state,const String& bank){
     instance.setStateInformation(state.getData(),int(state.getSize()));
     const auto deadline=Time::getMillisecondCounterHiRes()+10000.0;
     do{
-        if(processorState(*hostState(instance))->getStringAttribute("bank")==bank.getFullPathName())return;
+        if(processorState(*hostState(instance))->getStringAttribute("bank")==bank)return;
         Thread::sleep(10);
     }while(Time::getMillisecondCounterHiRes()<deadline);
-    throw std::runtime_error("The VST3 did not recall the external SFZ");
+    throw std::runtime_error("The VST3 did not recall the selected SFZ");
 }
 
 std::unique_ptr<AudioPluginInstance> open(VST3PluginFormat& vst3,const PluginDescription& desc){
@@ -101,12 +101,22 @@ void checkArticulations(AudioPluginInstance& instance){
 }
 }
 
+#if JUCE_WINDOWS
+int wmain(int argc,wchar_t** argv){
+    const auto arg=[&](int i){return juce::String(argv[i]);};
+#else
 int main(int argc,char** argv){
+    const auto arg=[&](int i){return juce::String::fromUTF8(argv[i]);};
+#endif
     try{
-        require(argc==3,"Expected VST3 bundle and example SFZ paths");
+        const bool catalogueSmoke=argc==5 && arg(4)=="--catalogue-smoke";
+        require(argc==3 || argc==4 || catalogueSmoke,"Expected VST3 bundle, bank reference and optional external example");
         ScopedJuceInitialiser_GUI gui;
-        const File bundle(String::fromUTF8(argv[1])),bank(String::fromUTF8(argv[2]));
-        require(bundle.isDirectory() && bank.existsAsFile(),"Missing VST3 bundle or example SFZ");
+        const File bundle(arg(1));
+        const String bank=arg(2);
+        const bool customer=argc>=4;
+        const File external(arg(customer?3:2));
+        require(bundle.isDirectory() && external.existsAsFile(),"Missing VST3 bundle or example SFZ");
         VST3PluginFormat vst3;
         OwnedArray<PluginDescription> types;
         vst3.findAllTypesForFile(types,bundle.getFullPathName());
@@ -116,15 +126,26 @@ int main(int argc,char** argv){
         {
             auto instance=open(vst3,*types[0]);
             restoreAndWait(*instance,sessionWithBank(*instance,bank),bank);
-            checkArticulations(*instance);
+            if(!catalogueSmoke)checkArticulations(*instance);
+            if(customer){
+                // Exercise the same state entry point that a DAW uses for a session
+                // authored with the open SFZ player. The factory patch must survive.
+                const auto externalState=sessionWithBank(*instance,external.getFullPathName());
+                instance->setStateInformation(externalState.getData(),int(externalState.getSize()));
+                for(int attempt=0;attempt<25;++attempt){
+                    require(processorState(*hostState(*instance))->getStringAttribute("bank")==bank,
+                            "The customer VST3 accepted an external SFZ");
+                    Thread::sleep(20);
+                }
+            }
             saved=capture(*instance);
             instance->releaseResources();
         }
         auto restored=open(vst3,*types[0]);
         restoreAndWait(*restored,saved,bank);
-        checkArticulations(*restored);
+        if(!catalogueSmoke)checkArticulations(*restored);
         restored->releaseResources();
-        std::cout<<"VST3 scan, stereo MIDI rendering and fresh-instance SFZ session recall passed\n";
+        std::cout<<"VST3 scan and fresh-instance SFZ session recall passed\n";
         return 0;
     }catch(const std::exception& e){
         std::cerr<<e.what()<<'\n';

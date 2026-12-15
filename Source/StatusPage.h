@@ -100,7 +100,11 @@ void drawStatus(Graphics& g){
     row(302,tr("Crêtes G / D","Peaks L / R"),
         state.prepared?peak(masterPeaks[0])+" / "+peak(masterPeaks[1])+" dBFS":unknown,white);
     g.setColour(edge);g.drawHorizontalLine(338,1157,1551);
+#if REBORN_FACTORY_ONLY
+    text(g,{1157,346,396,24},tr("Choisissez un son dans la bibliothèque.","Choose a sound from the library."),17,white,false,true);
+#else
     text(g,{1157,346,396,24},tr("Déposez un fichier SFZ pour le charger.","Drop an SFZ file to load it."),17,white,false,true);
+#endif
     text(g,{1157,371,396,25},tr("Glissez un potentiomètre. Double-clic pour réinitialiser.",
                                  "Drag a dial to adjust it. Double-click to reset."),17,white,false,true);
     text(g,{1157,415,395,26},String("Liberty Music Software  /  v")+REBORN_VERSION,16,quiet,false,true);

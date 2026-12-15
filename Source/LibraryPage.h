@@ -5,6 +5,9 @@ static Box libraryCategory() { return {44,387,315,44}; }
 
 static String categoryName(int index,bool french) {
     if(index==0)return french?String::fromUTF8("Toutes les catégories"):String("All categories");
+#if REBORN_FACTORY_ONLY
+    if(index==cats.size())return french?String::fromUTF8("Banques SFZ intégrées"):String("Factory SFZ banks");
+#endif
     if(!french)return cats[index-1];
     static constexpr const char* labels[]={"Piano feutré","Texture granulaire","Nappe atmosphérique",
                                            "Texture hybride","Basse analogique","SFZ"};
@@ -42,9 +45,17 @@ static String foldLibraryText(const String& text) {
 }
 
 void updateLibraryFolders() {
+    libraryFolders.clear();
+#if REBORN_FACTORY_ONLY
+    // Factory references use only logical, slash-separated catalogue paths.
+    for(const auto& id:p.library){
+        const auto relative=id.fromFirstOccurrenceOf(":",false,false);
+        const int folderEnd=relative.lastIndexOfChar('/');
+        libraryFolders.add(folderEnd<0 ? String{} : relative.substring(0,folderEnd));
+    }
+#else
     // Use the nearest folder. For identical names and folders, include parents
     // until the displayed suffix identifies the bank.
-    libraryFolders.clear();
     std::vector<File> parents;
     for(int i=0;i<p.library.size();++i){
         File folder=i<names.size()?File{}:File(p.library[i]).getParentDirectory();
@@ -70,10 +81,15 @@ void updateLibraryFolders() {
         }
         if(!expanded)break;
     }
+#endif
 }
 
 String librarySubtitle(int id) const {
-    return id<names.size() ? categoryName(id+1) : libraryFolders[id];
+    if(id<names.size())return categoryName(id+1);
+#if REBORN_FACTORY_ONLY
+    if(libraryFolders[id].isEmpty())return tr("Banque intégrée","Factory bank");
+#endif
+    return libraryFolders[id];
 }
 
 void rebuildLibraryIndex() {
@@ -136,6 +152,7 @@ void star(int id) {
     filterList();repaint();
 }
 
+#if !REBORN_FACTORY_ONLY
 void importReferences(const StringArray& files,int layer) {
     const auto first=p.addReferences(files);
     if(first.isEmpty())return;
@@ -145,6 +162,7 @@ void importReferences(const StringArray& files,int layer) {
     scroll=jlimit(0,jmax(0,int(rows.size())-5),index);
     stopPreview();p.load(first,layer);repaint();
 }
+#endif
 
 void stepLibrary(int direction) {
     if(rows.empty())return;
@@ -170,8 +188,13 @@ bool libraryMouse(int x,int y) {
             const int id=rows[row];
             if(x>311)star(id);else assignSound(p.library[id]);
         }
-    }else if(Box(43,941,317,54).contains(x,y))choose();
-    else if(Box(1770,256,43,42).contains(x,y))star(activeLibraryId());
+    }else if(Box(43,941,317,54).contains(x,y)){
+#if REBORN_FACTORY_ONLY
+        presetFile(false);
+#else
+        choose();
+#endif
+    }else if(Box(1770,256,43,42).contains(x,y))star(activeLibraryId());
     else if(Box(1480,415,43,43).contains(x,y))stepLibrary(-1);
     else if(Box(1771,415,44,43).contains(x,y))stepLibrary(1);
     else return false;

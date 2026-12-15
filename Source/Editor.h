@@ -51,6 +51,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         if(safe&&n){ScopedLock guard(safe->p.ui);f(n-1);safe->p.publish();}
     });
  }
+#if !REBORN_FACTORY_ONLY
  void choose(){
     const int layer=libraryLayer();
     chooser=std::make_unique<FileChooser>(tr("Ouvrir des SFZ","Open SFZ files"),File{},"*.sfz");
@@ -62,9 +63,18 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         safe->importReferences(paths,layer);
     });
  }
+#endif
  static bool isPresetDrop(const StringArray& files){
     return files.size()==1 && File::isAbsolutePath(files[0]) && files[0].endsWithIgnoreCase(".reborn");
  }
+#if REBORN_FACTORY_ONLY
+ bool isInterestedInFileDrag(const StringArray& files)override{
+    return isPresetDrop(files) && File(files[0]).existsAsFile();
+ }
+ void filesDropped(const StringArray& files,int,int)override{
+    if(isInterestedInFileDrag(files))openPresetFile(File(files[0]));
+ }
+#else
  static bool isFolderDrop(const StringArray& files){
     return files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory();
  }
@@ -90,6 +100,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     ScopedLock guard(p.ui);
     importReferences(banks,libraryLayer());
  }
+#endif
  void layout(){
     knobs={{Character,1564,632},{Motion,1731,632},{Space,1564,832},{Texture,1731,832}};
     if(tab==0)knobs.insert(knobs.end(),{{Attack,487,913},{Decay,598,913},{Sustain,710,913},{Release,821,913},{Cutoff,1088,913},{Resonance,1277,913}});
@@ -122,7 +133,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  #include "MacroPage.h"
  #include "MasterPage.h"
  #include "StatusPage.h"
+#if !REBORN_FACTORY_ONLY
  #include "RelinkPage.h"
+#endif
  void dial(Graphics& g,Dial d){
     int i=d.id,x=d.x,y=d.y;
     if(isMacro(i)){drawMacro(g,d);return;}
@@ -264,8 +277,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
             // The empty strip over the reference title keeps its horizontal panel gradient.
             g.drawImage(pages[tab],418,250,810,117,418,248,810,1);
             g.setColour(cyan);g.fillEllipse(422.f,265.f,8.f,8.f);
-            const auto source=p.selected<5 ? tr("MOTEUR  /  DÉMONSTRATION","SAMPLE ENGINE   /   DEMO SOURCE")
-                                           : tr("MOTEUR  /  SFZ","SAMPLE ENGINE   /   SFZ");
+            const auto source=p.selected<names.size() ? tr("MOTEUR  /  DÉMONSTRATION","SAMPLE ENGINE   /   DEMO SOURCE")
+#if REBORN_FACTORY_ONLY
+                : tr("MOTEUR  /  BANQUE INTÉGRÉE","SAMPLE ENGINE   /   FACTORY BANK");
+#else
+                : tr("MOTEUR  /  SFZ","SAMPLE ENGINE   /   SFZ");
+#endif
             text(g,{440,252,782,32},source,18,cyan,false,true);
             text(g,{422,284,798,52},p.label(p.selected),48,white,true,true);
             text(g,{424,337,798,26},categoryName(jmin(names.size(),p.selected)+1),18,white,false,true);
@@ -339,7 +356,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     drawMaster(g);
     library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
-    keyboard(g);captions(g);drawMacroBank(g);drawRelink(g);drawStatus(g);
+    keyboard(g);captions(g);drawMacroBank(g);
+#if !REBORN_FACTORY_ONLY
+    drawRelink(g);
+#endif
+    drawStatus(g);
  }
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
@@ -381,7 +402,9 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
     auto at=[&](int a,int b,int w,int h){return Box(a,b,w,h).contains(x,y);};
     if(statusMouseDown(x,y))return;
+#if !REBORN_FACTORY_ONLY
     if(relinkMouseDown(x,y))return;
+#endif
     layout();filterList();
     if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
     if(at(1373,145,173,64)){tab=6;zoom=false;return;}

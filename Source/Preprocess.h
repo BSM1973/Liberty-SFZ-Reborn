@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <algorithm>
 #include <stdexcept>
@@ -16,6 +17,7 @@ class SfzSource {
     using Path = fs::path;
     static constexpr size_t limit = 16000000;
     Path root;
+    std::function<void(const Path&)> inspectPath;
     std::map<std::string,std::string> symbols;
     std::vector<Path> stack;
     std::string result;
@@ -72,7 +74,9 @@ class SfzSource {
                 std::replace(name.begin(),name.end(),'\\','/');
                 auto rel=fs::u8path(name);
                 if(rel.has_root_path())throw std::runtime_error("Absolute include unsupported");
-                auto path=fs::weakly_canonical(file.parent_path()/rel);
+                auto candidate=file.parent_path()/rel;
+                if(inspectPath)inspectPath(candidate);
+                auto path=fs::weakly_canonical(candidate);
                 auto local=path.lexically_relative(root);
                 if(local.empty()||*local.begin()=="..")throw std::runtime_error("Include outside SFZ folder");
                 if(!fs::exists(path))throw std::runtime_error("Missing include: "+name);
@@ -87,8 +91,10 @@ class SfzSource {
         stack.pop_back();
     }
 public:
-    static std::string load(const Path& file){
+    static std::string load(const Path& file,std::function<void(const Path&)> inspectPath={}){
         SfzSource source;
+        source.inspectPath=std::move(inspectPath);
+        if(source.inspectPath)source.inspectPath(file);
         auto path=fs::canonical(file);
         source.root=path.parent_path();
         source.read(path);

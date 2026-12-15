@@ -1,5 +1,8 @@
 #pragma once
 #include <list>
+#if REBORN_FACTORY_ONLY
+#include "FactoryContent.h"
+#endif
 namespace reborn {
 // Constructed on the loading thread, then owned exclusively by the stream worker.
 struct DiskFiles {
@@ -12,7 +15,11 @@ struct DiskFiles {
     bool read(int id,int start,float* left,float* right){
         auto it=std::find_if(open.begin(),open.end(),[id](auto& h){return h.id==id;});
         if(it==open.end()){
-            std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(files.at(id)));
+            const auto& file=files.at(id);
+           #if REBORN_FACTORY_ONLY
+            if(!FactoryContent::isExtractedAsset(file))return false;
+           #endif
+            std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
             if(!reader)return false;
             if(open.size()>=64)open.pop_back();
             open.push_front({id,std::move(reader)});

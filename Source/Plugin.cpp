@@ -1,6 +1,9 @@
 #include "Preprocess.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "BinaryData.h"
+#if REBORN_FACTORY_ONLY
+#include "FactoryContent.h"
+#endif
 #include "PresetPaths.h"
 #include "FolderRelink.h"
 #include "Layers.h"
@@ -51,8 +54,26 @@ public:
  std::atomic<std::uint32_t> macroRevision{0};
  std::array<float,Texture-Character+1> lastAudioMacros{
     specs[Character].def,specs[Motion].def,specs[Space].def,specs[Texture].def};
+ #if REBORN_FACTORY_ONLY
+ static constexpr bool factoryOnly=true;
+ #else
+ static constexpr bool factoryOnly=false;
+ #endif
+ static StringArray defaultLibrary(){
+    auto files=names;
+    #if REBORN_FACTORY_ONLY
+    files.addArray(FactoryContent::ids());
+    #endif
+    return files;
+ }
+ static bool includedSound(const String& id){
+    #if REBORN_FACTORY_ONLY
+    if(FactoryContent::contains(id))return true;
+    #endif
+    return names.contains(id);
+ }
  struct Catalogue {
-    StringArray files=names,stars;
+    StringArray files=defaultLibrary(),stars;
  };
  struct Recall {
     Pattern pattern;
@@ -91,7 +112,7 @@ public:
  MidiKeyboardState keys; // Input queue for the on-screen keyboard and preview only.
  MidiBuffer panelMidi;
  InputMonitor inputMonitor;
- StringArray library=names,favs;
+ StringArray library=defaultLibrary(),favs;
  int selected=0;
  std::uint64_t waveformRevision=0,libraryRevision=0;
  String status="READY";
@@ -319,17 +340,25 @@ public:
     }
     updateHostDisplay(AudioProcessorListener::ChangeDetails{}.withNonParameterStateChanged(true));
  }
- String label(int i)const{return i<5?names[i]:File(library[i]).getFileNameWithoutExtension();}
+ String label(int i)const{
+    if(!isPositiveAndBelow(i,library.size()))return {};
+    if(i<names.size())return names[i];
+    #if REBORN_FACTORY_ONLY
+    return FactoryContent::label(library[i]);
+    #else
+    return File(library[i]).getFileNameWithoutExtension();
+    #endif
+ }
  static bool isSfzReference(const String& path){
-    return File::isAbsolutePath(path)&&path.endsWithIgnoreCase(".sfz");
+    return !factoryOnly && File::isAbsolutePath(path) && path.endsWithIgnoreCase(".sfz");
  }
  static bool localBankReference(const String& path){
-    return PresetPaths::nativeAbsoluteSfz(path) || (path.startsWithChar('~') && isSfzReference(path));
+    return !factoryOnly && (PresetPaths::nativeAbsoluteSfz(path) || (path.startsWithChar('~') && isSfzReference(path)));
  }
  // Foreign absolute references can be identified in a saved patch without asking
  // JUCE to resolve them against the current directory or a local drive.
  static bool savedBankReference(const String& path){
-    return PresetPaths::savedAbsoluteSfz(path) || (path.startsWithChar('~') && isSfzReference(path));
+    return !factoryOnly && (PresetPaths::savedAbsoluteSfz(path) || (path.startsWithChar('~') && isSfzReference(path)));
  }
  static String bankLeaf(const String& path){
     // A native POSIX filename may contain a literal backslash.
@@ -395,17 +424,27 @@ public:
             Bank next;
             if(id>=0)next=demo(id);
             else{
+                #if REBORN_FACTORY_ONLY
+                auto source=FactoryContent::sourceFor(path);
+                #else
                 if(!localBankReference(path))throw std::runtime_error("Missing SFZ");
-                File sfz(path);
+                const File sfz(path);
                 if(!sfz.existsAsFile())throw std::runtime_error("Missing SFZ");
                 if(sfz.getSize()>16000000)throw std::runtime_error("SFZ exceeds 16 MB");
+                auto source=SfzSource::load(fs::u8path(sfz.getFullPathName().toStdString()));
+                #endif
                 auto disk=std::make_shared<DiskFiles>();
                 auto sources=std::make_shared<std::map<string,string>>();
                 int64 total=0;
-                next=parse(SfzSource::load(fs::u8path(path.toStdString())),[&](string file){
+                next=parse(std::move(source),[&](string file){
                     const auto ref=String::fromUTF8(file.c_str());
+                    #if REBORN_FACTORY_ONLY
+                    const auto f=FactoryContent::sampleFor(path,ref);
+                    const auto unreadable=SampleFault::unreadableSource;
+                    #else
                     const auto [f,mapped]=sampleFile(sfz,ref,folders);
                     const auto unreadable=mapped?SampleFault::unreadableCopy:SampleFault::unreadableSource;
+                    #endif
                     sources->emplace(file,f.getFullPathName().toStdString());
                     std::unique_ptr<AudioFormatReader> reader(disk->formats.createReaderFor(f));
                     if(!reader||reader->lengthInSamples<2||reader->lengthInSamples>120000000||reader->sampleRate<1000||reader->sampleRate>768000)
@@ -439,11 +478,13 @@ public:
  }
  void load(String path,int index=0){
     ScopedLock guard(ui);
+    if(!isPositiveAndBelow(index,4))return;
     auto wanted=recallPending?paths:requested;
     wanted[index]=path;
     loadSet(wanted,{}, {}, {},index);
  }
  void offerRelink(Recovery pending){
+    if(factoryOnly)return;
     recovery=std::move(pending);
     ++relinkSerial;
  }
@@ -478,7 +519,7 @@ public:
  }
  bool relinkBank(std::uint64_t token,const File& replacement){
     ScopedLock guard(ui);
-    if(!recovery || token!=relinkSerial || !PresetPaths::nativeAbsoluteSfz(replacement.getFullPathName()))return false;
+    if(factoryOnly || !recovery || token!=relinkSerial || !PresetPaths::nativeAbsoluteSfz(replacement.getFullPathName()))return false;
     auto original=*recovery;
     original.issue=FolderIssue::none;
     const auto& from=original.origins[original.layer];
@@ -493,14 +534,14 @@ public:
  }
  bool relinkFolder(std::uint64_t token,const File& folder){
     ScopedLock guard(ui);
-    if(!recovery || token!=relinkSerial || recovery->sample.isNotEmpty() || folder==File{})return false;
+    if(factoryOnly || !recovery || token!=relinkSerial || recovery->sample.isNotEmpty() || folder==File{})return false;
     const auto original=*recovery;
     loadSet(original.wanted,original.recall,original,folder);
     return true;
  }
  bool relinkSampleFolder(std::uint64_t token,const File& folder){
     ScopedLock guard(ui);
-    if(!recovery || token!=relinkSerial || recovery->sample.isEmpty() || folder==File{})return false;
+    if(factoryOnly || !recovery || token!=relinkSerial || recovery->sample.isEmpty() || folder==File{})return false;
     const auto original=*recovery;
     loadSet(original.wanted,original.recall,original,folder);
     return true;
@@ -568,6 +609,11 @@ public:
  }
  void loadSet(Paths wanted,std::shared_ptr<Recall> recall,std::optional<Recovery> retry={},File folder={},int checkLayer=-1){
     ScopedLock guard(ui);
+    if(factoryOnly){
+        // Check the whole assignment before cancelling any legitimate pending load.
+        if(retry || folder!=File{} || wanted[0].isEmpty())return;
+        for(const auto& id:wanted)if(id.isNotEmpty() && !includedSound(id))return;
+    }
     recovery.reset();
     repairing=retry.has_value();
     const int ticket=++generation;
@@ -943,7 +989,7 @@ public:
  void getStateInformation(MemoryBlock& dest)override{writeState(dest,false);}
  void writeState(MemoryBlock& dest,bool preset,const File& presetFile={}){
     ScopedLock guard(ui);XmlElement x("Reborn");
-    const bool portable=preset && presetFile!=File{};
+    const bool portable=!factoryOnly && preset && presetFile!=File{};
     x.setAttribute("bank",paths[0]);
     if(portable)PresetPaths::writeHint(x,paths[0],presetFile);
     x.setAttribute("midi",String(pattern.serialise()));
@@ -965,7 +1011,7 @@ public:
         el->setAttribute("mute",int(ch.mute));el->setAttribute("solo",int(ch.solo));
     }
     if(!preset){
-    for(auto path:library)if(!names.contains(path))x.createNewChildElement("file")->setAttribute("path",path);
+    for(const auto& path:library)if(!includedSound(path))x.createNewChildElement("file")->setAttribute("path",path);
     for(auto path:favs)x.createNewChildElement("fav")->setAttribute("path",path);
     }
     for(int i=0;i<Count;i++){
@@ -1030,6 +1076,16 @@ public:
     state->xy[0]=bounded(x->getDoubleAttribute("x",.5),0,1);
     state->xy[1]=bounded(x->getDoubleAttribute("y",.5),0,1);
     Paths wanted{x->getStringAttribute("bank")};
+    // Factory presets address logical bank IDs. A file hint or alternate sample
+    // folder belongs to the authoring edition and must never reach path resolution.
+    const auto fixedReference=[&](const XmlElement& node,const String& id){
+        if(!factoryOnly || ((id.isEmpty() || includedSound(id)) && !node.hasAttribute("relativePath")
+                            && !node.getChildByName("sampleFolder")))return true;
+        if(status!="LOADING")status=french?String::fromUTF8("Cette banque ne fait pas partie du catalogue.")
+                                        :String("This bank is outside the factory library.");
+        return false;
+    };
+    if(!fixedReference(*x,wanted[0]))return false;
     std::array<const XmlElement*,4> references{x.get()};
     const auto readSampleFolders=[&](int layer,const XmlElement& node,const File& presetFile){
         for(const auto* route:node.getChildIterator()){
@@ -1049,6 +1105,7 @@ public:
         if(!c->hasTagName("layer"))continue;
         if(index>=4)return false;
         references[index]=c;
+        if(!fixedReference(*c,path))return false;
         wanted[index]=path;
         if(!opening && savedBankReference(path))readSampleFolders(index,*c,{});
         auto& ch=state->mix.layer[index++];
@@ -1061,7 +1118,7 @@ public:
     }
     if(index!=0 && index!=4)return false;
     int missingLayer=-1;
-    if(opening){
+    if(opening && !factoryOnly){
         const auto resident=paths;
         // A preset and its banks can live on a removable or network volume.
         // Resolve its references without blocking the editor or host state reads.
@@ -1085,14 +1142,14 @@ public:
     if(wanted[0].isEmpty())return false;
     for(const auto& path:wanted){
         if(path.isEmpty())continue;
-        if(!names.contains(path)&&!savedBankReference(path))return false;
+        if(!includedSound(path)&&!savedBankReference(path))return false;
         if(!preset)state->catalogue->files.addIfNotAlreadyThere(path);
     }
     if(!preset){
         auto& catalogue=*state->catalogue;
         for(int i=catalogue.files.size();--i>=names.size();){
             const auto& path=catalogue.files[i];
-            if(!localBankReference(path) && std::find(wanted.begin(),wanted.end(),path)==wanted.end())
+            if(!includedSound(path) && !localBankReference(path) && std::find(wanted.begin(),wanted.end(),path)==wanted.end())
                 catalogue.files.remove(i);
         }
         for(int i=catalogue.stars.size();--i>=0;)
