@@ -1,4 +1,5 @@
 """Pack only the authored SFZ mappings and the exact samples their regions use."""
+import ntpath
 import os
 import pathlib
 import subprocess
@@ -9,6 +10,12 @@ import zipfile
 
 Path = pathlib.Path
 AUDIO_EXTENSIONS = {".wav", ".wave", ".aif", ".aiff", ".aifc", ".flac", ".ogg", ".mp3"}
+
+
+def windows_reserved(name):
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(name)
+    return pathlib.PureWindowsPath(name).is_reserved()
 
 
 def asset(root, parent, ref):
@@ -24,7 +31,7 @@ def asset(root, parent, ref):
             path.relative_to(root)
             continue
         if (part.endswith((".", " ")) or any(ord(char) < 32 or char in '<>:"|?*' for char in part)
-                or pathlib.PureWindowsPath(part).is_reserved()):
+                or windows_reserved(part)):
             raise ValueError(f"Filename cannot be installed on Mac and Windows: {ref}")
         path = path / part
         if path.is_symlink():
