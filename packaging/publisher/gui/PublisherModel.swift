@@ -75,29 +75,29 @@ final class PublisherModel: ObservableObject {
             throw PublisherInputError("Choisis un dossier qui contient tes fichiers SFZ.")
         }
         let root = folder.resolvingSymlinksInPath().standardizedFileURL
-        let prefix = root.pathComponents
-        var issue: Error?
-        guard let walker = FileManager.default.enumerator(at: root,
-                includingPropertiesForKeys: Array(properties),
-                options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { url, _ in
-                    issue = PublisherInputError("Impossible de lire « \(url.lastPathComponent) ». Vérifie les autorisations du dossier.")
-                    return false
-                }) else {
-            throw PublisherInputError("Impossible de parcourir ce dossier.")
-        }
+        let childProperties = properties.union([.isPackageKey])
+        var pending: [(url: URL, prefix: String)] = [(root, "")]
         var found: [String] = []
-        for case let file as URL in walker {
+        while let directory = pending.popLast() {
             try Task.checkCancellation()
-            let info = try file.resourceValues(forKeys: properties)
-            if info.isSymbolicLink == true { walker.skipDescendants(); continue }
-            guard info.isRegularFile == true, file.pathExtension.lowercased() == "sfz" else { continue }
-            let parts = file.pathComponents
-            guard parts.starts(with: prefix), parts.count > prefix.count else {
-                throw PublisherInputError("Le fichier « \(file.lastPathComponent) » est en dehors du dossier choisi.")
+            let children: [URL]
+            do {
+                children = try FileManager.default.contentsOfDirectory(at: directory.url,
+                    includingPropertiesForKeys: Array(childProperties), options: [.skipsHiddenFiles])
+            } catch {
+                throw PublisherInputError("Impossible de lire « \(directory.url.lastPathComponent) ». Vérifie les autorisations du dossier.")
             }
-            found.append(parts.dropFirst(prefix.count).joined(separator: "/"))
+            for child in children {
+                let info = try child.resourceValues(forKeys: childProperties)
+                if info.isSymbolicLink == true { continue }
+                let relative = directory.prefix + child.lastPathComponent
+                if info.isDirectory == true {
+                    if info.isPackage != true { pending.append((child, relative + "/")) }
+                } else if info.isRegularFile == true, child.pathExtension.lowercased() == "sfz" {
+                    found.append(relative)
+                }
+            }
         }
-        if let issue = issue { throw issue }
         return found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 

@@ -105,7 +105,7 @@ struct StudioIntegration {
         model.chooseSource(source)
         try await waitUntilIdle(model)
         try check(Set(model.instruments) == Set([entry, "Essai.sfz"]) && model.selected == Set(model.instruments),
-                  "La liste initiale doit contenir seulement les deux véritables SFZ.")
+                  "Sélection initiale : \(model.instruments), cochés : \(model.selected), état : \(model.errorMessage ?? model.status)")
         model.title = "Piano feutré"
         try check(model.identifier == "piano-feutre", "Le nom commercial doit donner un identifiant utilisable.")
         model.toggle("Essai.sfz")
