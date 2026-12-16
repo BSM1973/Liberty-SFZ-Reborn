@@ -237,6 +237,7 @@ void shiftLibrary(const String& key,int direction){
         showLibraryMessage(tr("La liste a changé ou son ordre n’a pas pu être enregistré. Actualise les librairies.",
                               "The list has changed or its order could not be saved. Refresh the libraries."));
     }
+    ScopedLock lock(p.ui);
     filterList();repaint();
 }
 
