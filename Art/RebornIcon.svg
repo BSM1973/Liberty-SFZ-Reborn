@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Liberty SFZ Reborn</title>
+  <defs>
+    <linearGradient id="housing" x1="0%" y1="0%" x2="95%" y2="100%">
+      <stop offset="0" stop-color="#293b50"/>
+      <stop offset=".45" stop-color="#192536"/>
+      <stop offset="1" stop-color="#0e1424"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="6%" y1="2%" x2="90%" y2="99%">
+      <stop offset="0" stop-color="#bdfffa"/>
+      <stop offset=".42" stop-color="#49b7c8"/>
+      <stop offset="1" stop-color="#546a9a"/>
+    </linearGradient>
+    <linearGradient id="well" x1="0%" y1="4%" x2="85%" y2="100%">
+      <stop offset="0" stop-color="#163c49"/>
+      <stop offset=".62" stop-color="#122535"/>
+      <stop offset="1" stop-color="#18213a"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="8%" y1="2%" x2="86%" y2="100%">
+      <stop offset="0" stop-color="#d5fffc"/>
+      <stop offset=".52" stop-color="#70e7ee"/>
+      <stop offset="1" stop-color="#63c7fc"/>
+    </linearGradient>
+    <linearGradient id="facet" x1="50%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0" stop-color="#9afff7"/>
+      <stop offset=".5" stop-color="#64d8f8"/>
+      <stop offset="1" stop-color="#829aff"/>
+    </linearGradient>
+    <linearGradient id="ivory" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0" stop-color="#8fbbd1"/>
+      <stop offset=".56" stop-color="#cee8ef"/>
+      <stop offset="1" stop-color="#a7c7d9"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Retain the full transparent canvas when JUCE measures drawable bounds. -->
+  <rect width="1024" height="1024" fill="#000000" fill-opacity="0"/>
+  <rect x="83" y="89" width="858" height="858" rx="190" fill="#060a13" fill-opacity=".29"/>
+  <rect x="82" y="78" width="860" height="860" rx="188" fill="url(#housing)"/>
+  <rect x="85" y="81" width="854" height="854" rx="185" fill="none" stroke="#83a6bf" stroke-opacity=".28" stroke-width="4"/>
+
+  <path d="M512 152 817 328Q833 337 833 356V656Q833 676 817 685L528 852Q512 861 496 852L207 685Q191 676 191 656V356Q191 337 207 328Z" fill="url(#rim)"/>
+  <path d="M512 167 810 339Q820 345 820 358V655Q820 667 809 674L522 840Q512 846 502 840L215 674Q204 668 204 655V358Q204 345 214 339Z" fill="url(#well)"/>
+
+  <!-- Broken rising ribbon and two detached facets from the Liberty masthead. -->
+  <path d="M318 588 328 543 458 322 542 417 460 531H545L625 422 699 526 643 598H318Z" fill="url(#ribbon)"/>
+  <path d="M545 531 625 422 699 526 643 598H493Z" fill="url(#facet)"/>
+  <path d="M466 308 495 258 556 307 525 358Z" fill="#a9f6f7"/>
+  <path d="M570 360 596 316 640 362 611 409Z" fill="#6edbe9"/>
+
+  <!-- Five piano keys and their accidentals identify the player at Dock size. -->
+  <rect x="312" y="638" width="400" height="113" rx="12" fill="#0b1626"/>
+  <g fill="url(#ivory)">
+    <rect x="320" y="645" width="72" height="90" rx="5"/>
+    <rect x="398" y="645" width="72" height="90" rx="5"/>
+    <rect x="476" y="645" width="72" height="90" rx="5"/>
+    <rect x="554" y="645" width="72" height="90" rx="5"/>
+    <rect x="632" y="645" width="72" height="90" rx="5"/>
+  </g>
+  <g fill="#152437">
+    <path d="M374 639H415V692Q415 698 408 698H381Q374 698 374 692Z"/>
+    <path d="M452 639H493V692Q493 698 486 698H459Q452 698 452 692Z"/>
+    <path d="M608 639H649V692Q649 698 642 698H615Q608 698 608 692Z"/>
+  </g>
+</svg>

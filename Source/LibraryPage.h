@@ -131,10 +131,28 @@ void rebuildLibraryIndex() {
     }
 }
 
+#if REBORN_FACTORY_ONLY
+String selectedPackKey() const {
+    const int group=category-cats.size()-1;
+    return isPositiveAndBelow(group,packNames.size())?packNames.getAllKeys()[group]:String{};
+}
+#endif
+
 void filterList() {
     const auto query=search.getText().trim();
     const bool catalogueChanged=lastCategory<0 || lastLibraryRevision!=p.libraryRevision;
-    if(catalogueChanged)rebuildLibraryIndex();
+    if(catalogueChanged){
+       #if REBORN_FACTORY_ONLY
+        const auto pack=selectedPackKey();
+       #endif
+        rebuildLibraryIndex();
+       #if REBORN_FACTORY_ONLY
+        if(pack.isNotEmpty()){
+            const int index=packNames.getAllKeys().indexOf(pack);
+            category=index<0?0:cats.size()+index+1;
+        }
+       #endif
+    }
     if(catalogueChanged || lastQuery!=query || lastCategory!=category ||
        lastFavourites!=favourites || (favourites && lastStars!=p.favs)){
         if(lastQuery!=query || lastCategory!=category || lastFavourites!=favourites)scroll=0;
@@ -204,7 +222,98 @@ void stepLibrary(int direction) {
 }
 
 #if REBORN_FACTORY_ONLY
-static Box refreshLibrariesButton() { return {44,900,315,38}; }
+static Box refreshLibrariesButton() { return {44,900,159,40}; }
+static Box reorderLibrariesButton() { return {209,900,150,40}; }
+static Box presetLibraryButton()    { return {44,946,159,46}; }
+static Box removeLibraryButton()    { return {209,946,150,46}; }
+
+void showLibraryMessage(const String& message){
+    AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
+        tr("Bibliothèque","Library"),message,"OK",this);
+}
+
+void shiftLibrary(const String& key,int direction){
+    if(!p.reorderLibrary(key.substring(5),direction)){
+        showLibraryMessage(tr("La liste a changé ou son ordre n’a pas pu être enregistré. Actualise les librairies.",
+                              "The list has changed or its order could not be saved. Refresh the libraries."));
+    }
+    filterList();repaint();
+}
+
+void manageSelectedLibrary(const LibraryManagement::Library& bank,bool deleting){
+    const String key="pack:"+bank.id;
+    if(deleting){
+        StringArray active;
+        for(int i=0;i<4;++i)
+            if(p.paths[size_t(i)].startsWith(key+"/") || p.requested[size_t(i)].startsWith(key+"/"))
+                active.add(letter(i));
+        String message=tr("Placer ce dossier et tous ses sons dans la corbeille ?",
+                          "Move this folder and all of its sounds to the trash?")
+            +"\n\n"+bank.directory.getFullPathName()+"\n\n"
+            +tr("Les projets qui utilisent cette librairie auront besoin de sa réinstallation.",
+                "Projects using this library will need it to be reinstalled.");
+        if(!active.isEmpty()){
+            message+="\n\n"+tr("Couches concernées dans cette instance : ","Affected layers in this instance: ")+active.joinIntoString(", ")+".";
+            if(active.contains("A"))
+                message+=" "+tr("La couche A reviendra à Aurora Felt.","Layer A will return to Aurora Felt.");
+            if(active.size()>(active.contains("A")?1:0))
+                message+=" "+tr("Les couches supplémentaires concernées seront vidées.","Affected additional layers will be cleared.");
+        }
+        AlertWindow::showOkCancelBox(MessageBoxIconType::WarningIcon,
+            tr("Supprimer la librairie « ","Remove library “")+bank.name+tr(" » ?","”?"),message,
+            tr("Mettre à la corbeille","Move to trash"),tr("Annuler","Cancel"),this,
+            ModalCallbackFunction::create([safe=Component::SafePointer<Editor>(this),bank](int choice){
+                if(safe && choice==1)safe->p.beginRemovingLibrary(bank);
+            }));
+        return;
+    }
+    const int index=packNames.getAllKeys().indexOf(key);
+    if(index<0)return;
+    const auto& labels=packNames.getAllValues();
+    PopupMenu order;
+    order.addSectionHeader(bank.name);
+    order.addItem(1,index>0?tr("Monter avant « ","Move above “")+labels[index-1]+tr(" »","”"):tr("Monter","Move up"),index>0);
+    order.addItem(2,index+1<labels.size()?tr("Descendre après « ","Move below “")+labels[index+1]+tr(" »","”"):tr("Descendre","Move down"),
+                  index+1<labels.size());
+    const auto area=localAreaToGlobal(reorderLibrariesButton().toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt());
+    order.showMenuAsync(PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area),
+        [safe=Component::SafePointer<Editor>(this),key](int result){
+            if(safe && (result==1 || result==2))safe->shiftLibrary(key,result==1?-1:1);
+        });
+}
+
+void chooseManagedLibrary(bool deleting){
+    if(p.removingLibrary)return;
+    const auto banks=LibraryManagement::libraries();
+    if(banks.empty()){
+        showLibraryMessage(tr("Aucune librairie installée à gérer.","There are no installed libraries to manage."));return;
+    }
+    if(!deleting && banks.size()<2){
+        showLibraryMessage(tr("Installe une deuxième librairie pour modifier leur ordre.",
+                              "Install a second library to change their order."));return;
+    }
+    const auto selected=selectedPackKey();
+    PopupMenu choose;
+    choose.addSectionHeader(deleting?tr("Librairie à supprimer","Library to remove"):tr("Librairie à déplacer","Library to move"));
+    for(const auto& key:packNames.getAllKeys()){
+        auto it=std::find_if(banks.begin(),banks.end(),[&key](const auto& bank){return key=="pack:"+bank.id;});
+        if(it==banks.end())continue;
+        if(selected==key || banks.size()==1){manageSelectedLibrary(*it,deleting);return;}
+        const auto& labels=packNames.getAllValues();
+        auto label=it->name;
+        if(std::count(labels.begin(),labels.end(),label)>1)label+=" ("+it->id+")";
+        choose.addItem(int(it-banks.begin())+1,label);
+    }
+    const auto box=deleting?removeLibraryButton():reorderLibrariesButton();
+    const auto area=localAreaToGlobal(box.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt());
+    choose.showMenuAsync(PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area),
+        [safe=Component::SafePointer<Editor>(this),banks,deleting](int result){
+            if(safe && result>0 && result<=int(banks.size())){
+                ScopedLock lock(safe->p.ui);
+                safe->manageSelectedLibrary(banks[size_t(result-1)],deleting);
+            }
+        });
+}
 
 void scanInstalledLibraries() {
     // Collect only catalogues here. Sample validation and opening stay on the bank worker.
@@ -253,11 +362,14 @@ bool libraryMouse(int x,int y) {
 #if REBORN_FACTORY_ONLY
     }else if(refreshLibrariesButton().contains(x,y)){
         scanInstalledLibraries();
-#endif
-    }else if(Box(43,941,317,54).contains(x,y)){
-#if REBORN_FACTORY_ONLY
+    }else if(reorderLibrariesButton().contains(x,y)){
+        chooseManagedLibrary(false);
+    }else if(removeLibraryButton().contains(x,y)){
+        chooseManagedLibrary(true);
+    }else if(presetLibraryButton().contains(x,y)){
         presetFile(false);
 #else
+    }else if(Box(43,941,317,54).contains(x,y)){
         choose();
 #endif
     }else if(Box(1770,256,43,42).contains(x,y))star(activeLibraryId());
@@ -270,7 +382,11 @@ bool libraryMouse(int x,int y) {
 void library(Graphics& g) {
     filterList();
 #if REBORN_FACTORY_ONLY
-    badge(g,refreshLibrariesButton(),tr("Actualiser les librairies","Refresh libraries"));
+    fill(g,{42,897,319,99},back);
+    badge(g,refreshLibrariesButton(),tr("Actualiser","Refresh"));
+    badge(g,presetLibraryButton(),tr("Ouvrir un preset…","Open preset…"),true,17,.88f);
+    badge(g,reorderLibrariesButton(),tr("Déplacer…","Reorder…"));
+    badge(g,removeLibraryButton(),p.removingLibrary?tr("Suppression…","Removing…"):tr("Supprimer…","Remove…"));
 #endif
     const int active=activeLibraryId();
     if(favourites)badge(g,{316,259,42,42},String::charToString(0x2605),true);

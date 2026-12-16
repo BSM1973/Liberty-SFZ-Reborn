@@ -13,7 +13,7 @@ foreign="$work/fixture-foreign"
 # Use a private build tree so no distributable reader ever embeds the test key.
 cmake -S "$root" -B "$work/player" -DCMAKE_BUILD_TYPE=Release -DREBORN_FACTORY_ONLY=ON \
     -DREBORN_PUBLISHER_PUBLIC_KEY="$work/Keys/PublisherPublicKey.pem"
-cmake --build "$work/player" --config Release --target FactoryTest --parallel 3
+cmake --build "$work/player" --config Release --target FactoryTest RebornDemoLibrary --parallel 3
 
 # Same WAV and SFZ, valid signature from a different author. It must not be selectable.
 cp -R "$pack" "$foreign"
@@ -35,4 +35,10 @@ PY
     --identifier com.libertymusicsoftware.test.foreign-fixture --version 1.0 "$work/foreign.pkg"
 sudo -n /usr/sbin/installer -pkg "$work/foreign.pkg" -target /
 
-"$work/player/FactoryTest_artefacts/Release/FactoryTest" --publisher-installation "$work"
+bash "$root/packaging/library-macos.sh" "$work/player/packs/glass-studio" "$work/demo-installer" --test-install
+player="$work/player/FactoryTest_artefacts/Release/FactoryTest"
+"$player" --publisher-installation "$work"
+"$player" --reorder-libraries "$work"
+# Let the runner exercise Trash without an interactive system password prompt.
+sudo -n chown "$(id -un)" "$libraries" "$libraries/glass-studio"
+"$player" --reopen-library-order "$work"

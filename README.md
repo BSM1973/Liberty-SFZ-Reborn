@@ -1,6 +1,6 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software · version 0.9.1 · JUCE et C++17.
+Instrument virtuel de Liberty Music Software · version 0.9.2 · JUCE et C++17.
 
 ## Édition client
 
@@ -12,11 +12,17 @@ Les installateurs de test se trouvent dans le dernier build vert de **Native ins
 
 ## Installer une librairie achetée
 
-**Mise à jour depuis la version 0.9.0.** Quitter la station audio et le lecteur autonome, puis installer **Liberty SFZ Reborn 0.9.1**. Le lecteur retrouve les banques déjà installées avec l’identité éditeur de Liberty Music Software. Leurs installateurs et les projets existants restent utilisables.
+**Mettre le lecteur à jour.** Quitter la station audio et le lecteur autonome, puis installer **Liberty SFZ Reborn 0.9.2**. Le lecteur retrouve les banques déjà installées avec l’identité éditeur de Liberty Music Software. Leurs installateurs et les projets existants restent utilisables.
 
 Pour une nouvelle banque, exécuter son installateur Mac ou Windows. Dans **Bibliothèque**, cliquer sur **Actualiser les librairies**. Si plusieurs librairies sont disponibles, ouvrir **Toutes les catégories** et choisir le nom donné à la librairie dans Liberty Library Studio. Ses instruments SFZ apparaissent alors dans la liste et se jouent hors ligne.
 
 Pour essayer, télécharger l’installateur indépendant **Glass Studio 1.0.0**, actualiser les librairies dans le lecteur et choisir **Glass Studio**. Cette démonstration utilise deux SFZ d’exemple également présents dans le catalogue embarqué. En sélectionnant le filtre Glass Studio, on joue les copies fournies par l’installateur de la librairie. Après désinstallation, le plug-in et les autres librairies restent disponibles. La banque à réinstaller est indiquée si elle manque au rappel du projet.
+
+## Organiser les librairies installées
+
+Dans la colonne **Bibliothèque**, sélectionne la librairie dans le menu des catégories. **Déplacer…** permet de la monter ou de la descendre dans la liste. Si toutes les catégories sont affichées, le lecteur te propose d’abord de choisir la librairie. L’ordre est mémorisé sur cet ordinateur et les fichiers audio restent à leur emplacement.
+
+**Supprimer…** affiche le nom et le dossier de la librairie. **Mettre à la corbeille** retire les sons installés. **Annuler** ferme la fenêtre. Un projet enregistré qui utilisait la librairie pourra retrouver ses sons après réinstallation avec le même installateur.
 
 ## Vendre ses propres librairies
 
@@ -26,7 +32,7 @@ Sur Mac Apple Silicon (macOS 15 ou ultérieur), **Liberty Library Studio** prép
 2. Déposer le dossier des SFZ et de leurs échantillons dans la fenêtre. Cocher les instruments à proposer, donner un nom à la librairie et renseigner sa version. Cliquer sur **Créer l’installateur…**, choisir un dossier de livraison distinct et saisir le mot de passe de la clé. **Afficher le PKG** sélectionne l’installateur dans le Finder. **Installer sur ce Mac…** permet de l’essayer.
 3. Pour la livraison Windows, cliquer sur **Dossier pour Windows** et copier ce dossier signé sur un PC x64 équipé de Python 3 et d’Inno Setup 6.3 ou ultérieur. Dans le kit Windows extrait, le déposer sur **Liberty-Publisher-Windows.cmd**. Livrer l’EXE créé dans le dossier **Installateurs**, accompagné dans le même ZIP de tous les volumes `.bin` éventuellement produits.
 
-**Identité du lecteur.** Le lecteur 0.9.1 intègre la clé publique de Liberty Music Software. Les banques déjà signées avec cette identité sont compatibles sur Mac et Windows. Sur le Mac éditeur, conserver la paire de clés utilisée pour ces banques et réutiliser son mot de passe lors des prochaines créations. La compilation utilise `packaging/PublisherPublicKey.pem` par défaut. Un autre éditeur peut construire son propre lecteur en fournissant sa clé publique avec `-DREBORN_PUBLISHER_PUBLIC_KEY=/chemin/PublisherPublicKey.pem`.
+**Identité du lecteur.** Depuis la version 0.9.1, le lecteur intègre la clé publique de Liberty Music Software. Les banques déjà signées avec cette identité sont compatibles sur Mac et Windows. Sur le Mac éditeur, conserver la paire de clés utilisée pour ces banques et réutiliser son mot de passe lors des prochaines créations. La compilation utilise `packaging/PublisherPublicKey.pem` par défaut. Un autre éditeur peut construire son propre lecteur en fournissant sa clé publique avec `-DREBORN_PUBLISHER_PUBLIC_KEY=/chemin/PublisherPublicKey.pem`.
 
 Les acheteurs reçoivent le lecteur compatible et les installateurs de leurs librairies. Pour publier une mise à jour, conserver l’identifiant de la librairie et les chemins relatifs des instruments déjà vendus, puis augmenter la version. Le lecteur vérifie l’origine du catalogue et l’intégrité des fichiers utilisés. Le système fonctionne hors ligne. La signature de contenu est distincte de la signature et de la notarisation des installateurs.
 

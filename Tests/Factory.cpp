@@ -46,6 +46,7 @@ float play(Plugin& p,int note){
 }
 
 #include "Expansion.h"
+#include "BankManagement.h"
 #if JUCE_MAC
  #include "PublisherInstall.h"
 #endif
@@ -210,7 +211,17 @@ int main(int argc,char** argv){
         const auto temp=File::getSpecialLocation(File::tempDirectory).getChildFile("Reborn-"+Uuid().toString());
         require(temp.createDirectory().wasOk(),"Cannot create temporary test folder");
         const ScopeGuard cleanup{[&]{temp.deleteRecursively();}};
+        if(argc==2 && arg(1)=="--remove-installed-demo"){
+            removeInstalledDemo(temp);
+            std::cout<<"Native removal preserved neighbouring files, preset and unrelated layer\n";
+            return 0;
+        }
        #if JUCE_MAC
+        if(argc==3 && (arg(1)=="--reorder-libraries" || arg(1)=="--reopen-library-order")){
+            checkPublisherOrder(File(arg(2)), arg(1)=="--reopen-library-order");
+            std::cout<<"Library group order and playback verified\n";
+            return 0;
+        }
         if(argc==3 && arg(1)=="--publisher-installation"){
             checkPublisherInstallation(File(arg(2)));
             std::cout<<"Signed Library Studio installer discovered, played and recalled in factory-only reader\n";

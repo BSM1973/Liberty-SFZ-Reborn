@@ -67,7 +67,16 @@ try {
     if ((Get-ItemPropertyValue -LiteralPath $uninstallKey -Name DisplayVersion) -ne $Version) {
         throw 'The Windows uninstall entry has the wrong version.'
     }
-    Assert-SameContent $appSource (Join-Path $appDir $exeName)
+    $installedApp = Join-Path $appDir $exeName
+    Assert-SameContent $appSource $installedApp
+    Add-Type -Namespace Reborn.Installer -Name IconCheck -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll", ExactSpelling = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern uint ExtractIconExW(string file, int index, System.IntPtr large, System.IntPtr small, uint count);
+'@
+    $icons = [Reborn.Installer.IconCheck]::ExtractIconExW($installedApp, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+    if ($icons -eq 0 -or $icons -eq [uint32]::MaxValue) {
+        throw 'The installed standalone player has no Windows icon resource.'
+    }
     foreach ($file in Get-ChildItem -LiteralPath $bundleSource -Recurse -File -Force) {
         $relative = $file.FullName.Substring($bundleSource.Length + 1)
         Assert-SameContent $file.FullName (Join-Path $installedBundle $relative)

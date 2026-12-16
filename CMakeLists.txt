@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LibertySFZReborn VERSION 0.9.1 LANGUAGES C CXX)
+project(LibertySFZReborn VERSION 0.9.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 add_executable(EngineTest Tests/Engine.cpp)
@@ -61,11 +61,24 @@ if(REBORN_FACTORY_ONLY)
   reborn_add_factory_content()
   include(cmake/ExpansionTrust.cmake)
   reborn_add_expansion_trust()
+  function(reborn_enable_library_trash target)
+    target_sources(${target} PRIVATE Source/LibraryManagement.cpp)
+    if(APPLE)
+      target_sources(${target} PRIVATE Source/LibraryTrashMac.mm)
+      target_link_libraries(${target} PRIVATE "-framework AppKit")
+    elseif(WIN32)
+      target_sources(${target} PRIVATE Source/LibraryTrashWindows.cpp)
+      target_link_libraries(${target} PRIVATE ole32 shell32 uuid)
+    endif()
+  endfunction()
 endif()
 juce_add_binary_data(Faces SOURCES Art/p0.png Art/p1.png Art/p2.png Art/p3.png Art/p4.png)
+set(reborn_icon "${CMAKE_CURRENT_SOURCE_DIR}/Art/RebornIcon.svg")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${reborn_icon}")
 juce_add_plugin(Reborn
     COMPANY_NAME "Liberty Music Software"
     BUNDLE_ID com.libertymusicsoftware.sfzreborn
+    ICON_BIG "${reborn_icon}"
     IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
     PLUGIN_MANUFACTURER_CODE Lbms PLUGIN_CODE SzRb
     FORMATS AU VST3 Standalone
@@ -79,6 +92,7 @@ target_compile_definitions(Reborn PRIVATE REBORN_FACTORY_ONLY=$<BOOL:${REBORN_FA
 target_compile_definitions(Reborn PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 NOMINMAX=1)
 target_link_libraries(Reborn PRIVATE Faces juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
 if(REBORN_FACTORY_ONLY)
+  reborn_enable_library_trash(Reborn)
   target_sources(Reborn PRIVATE Source/ExpansionContent.cpp)
   target_link_libraries(Reborn PRIVATE RebornFactoryContent RebornExpansionTrust)
 endif()
@@ -151,6 +165,7 @@ if(REBORN_FACTORY_ONLY)
   if(factory_dir STREQUAL examples_dir AND "Articulations.sfz" IN_LIST REBORN_FACTORY_ENTRIES
        AND "GlassKeys.sfz" IN_LIST REBORN_FACTORY_ENTRIES AND "Alternance.sfz" IN_LIST REBORN_FACTORY_ENTRIES)
     juce_add_console_app(FactoryTest PRODUCT_NAME "Reborn Customer Catalogue Test")
+    reborn_enable_library_trash(FactoryTest)
     target_sources(FactoryTest PRIVATE Tests/Factory.cpp Source/ExpansionContent.cpp)
     target_compile_definitions(FactoryTest PRIVATE REBORN_FACTORY_ONLY=1 REBORN_VERSION="${PROJECT_VERSION}"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 NOMINMAX=1)
@@ -167,6 +182,9 @@ if(REBORN_FACTORY_ONLY)
       COMMAND "$<TARGET_FILE:VST3HostTest>" "${reborn_vst3_bundle}" "pack:glass-studio/GlassKeys.sfz"
               "${CMAKE_CURRENT_SOURCE_DIR}/Examples/GlassKeys.sfz"
       DEPENDS FactoryTest VST3HostTest VERBATIM)
+    add_custom_target(VerifyManagedDemoLibrary
+      COMMAND "$<TARGET_FILE:FactoryTest>" --remove-installed-demo
+      DEPENDS FactoryTest VERBATIM)
     add_test(NAME FactoryCatalogue COMMAND FactoryTest "${example_sfz}" "${CMAKE_CURRENT_BINARY_DIR}/factory-preview")
     set_tests_properties(FactoryCatalogue PROPERTIES TIMEOUT 90)
     add_test(NAME VST3Host COMMAND VST3HostTest "${reborn_vst3_bundle}" "factory:Articulations.sfz" "${example_sfz}")

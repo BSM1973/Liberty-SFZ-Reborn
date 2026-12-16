@@ -39,6 +39,26 @@ for index in "${!source_bundles[@]}"; do
     echo "Installed bundle matches the tested build: $installed_bundle"
 done
 
+app="/Applications/$product.app"
+icon=$(/usr/bin/plutil -extract CFBundleIconFile raw -o - "$app/Contents/Info.plist")
+[[ "$icon" == "Icon.icns" && -s "$app/Contents/Resources/$icon" ]]
+python3 - "$app/Contents/Resources/$icon" <<'PYICON'
+from pathlib import Path
+import struct
+import sys
+
+data = Path(sys.argv[1]).read_bytes()
+magic, size = struct.unpack_from(">4sI", data)
+assert magic == b"icns" and size == len(data), "Invalid installed app icon"
+position, types = 8, set()
+while position < size:
+    kind, length = struct.unpack_from(">4sI", data, position)
+    assert 8 < length <= size - position, "Invalid icon representation"
+    types.add(kind)
+    position += length
+assert b"ic10" in types, "Missing 1024-pixel icon in the installed app"
+PYICON
+
 # Wait for the user's AU registry to see the newly installed system component.
 au_is_listed() {
     /usr/bin/auval -s aumu | /usr/bin/awk '$1=="aumu" && $2=="SzRb" && $3=="Lbms" {found=1} END {exit !found}'

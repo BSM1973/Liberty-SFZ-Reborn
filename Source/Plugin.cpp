@@ -4,6 +4,7 @@
 #if REBORN_FACTORY_ONLY
 #include "FactoryContent.h"
 #include "ExpansionContent.h"
+#include "LibraryManagement.h"
 #endif
 #include "PresetPaths.h"
 #include "FolderRelink.h"
@@ -64,18 +65,26 @@ public:
     auto files=names;
     #if REBORN_FACTORY_ONLY
     files.addArray(FactoryContent::ids());
-    files.addArray(ExpansionContent::ids());
+    files.addArray(LibraryOrder::arrange(ExpansionContent::ids()));
     #endif
     return files;
  }
  #if REBORN_FACTORY_ONLY
+ bool reorderLibrary(const String& packId,int direction){
+    if(!LibraryOrder::move(ExpansionContent::ids(),packId,direction))return false;
+    ScopedLock lock(ui);
+    library=defaultLibrary();
+    selected=library.indexOf(paths[0]);
+    ++libraryRevision;
+    return true;
+ }
  std::shared_ptr<const ExpansionContent::Snapshot> refreshLibraries(){
     const auto snapshot=ExpansionContent::refresh();
     if(snapshot->scanFailed())return snapshot;
     ScopedLock lock(ui);
     auto files=names;
     files.addArray(FactoryContent::ids());
-    files.addArray(snapshot->ids());
+    files.addArray(LibraryOrder::arrange(snapshot->ids()));
     library=std::move(files);
     selected=library.indexOf(paths[0]);
     ++libraryRevision; // A pack update can change its name without changing the instrument IDs.
@@ -270,6 +279,35 @@ public:
  SpinLock control;
  Settings published;
  ThreadPool worker{1};
+ #if REBORN_FACTORY_ONLY
+ std::unique_ptr<ThreadPool> libraryOperations;
+ bool removingLibrary=false, shuttingDown=false;
+ struct LibraryRemovalNotice { String name; Result outcome; };
+ std::optional<LibraryRemovalNotice> removalNotice;
+
+ bool beginRemovingLibrary(const LibraryManagement::Library& target){
+    ScopedLock guard(ui);
+    if(removingLibrary || shuttingDown)return false;
+    if(!libraryOperations)libraryOperations=std::make_unique<ThreadPool>(1);
+    removingLibrary=true;
+    libraryOperations->addJob([this,target,inFrench=french]{
+        auto result=LibraryManagement::remove(target,inFrench);
+        if(result.wasOk())refreshLibraries();
+        ScopedLock lock(ui);
+        removingLibrary=false;
+        if(shuttingDown)return;
+        if(result.wasOk()){
+            const String prefix="pack:"+target.id+"/";
+            auto wanted=requested;
+            for(size_t layer=0;layer<wanted.size();++layer)
+                if(wanted[layer].startsWith(prefix))wanted[layer]=layer==0?names[0]:String{};
+            if(wanted!=requested)loadSet(wanted,{});
+        }
+        removalNotice=LibraryRemovalNotice{target.name,std::move(result)};
+    });
+    return true;
+ }
+ #endif
  // The message queue retains this object even if the host destroys the plugin.
  // Producers never take the lifetime lock while holding ui or the callback lock.
  struct CatalogueChange final : CallbackMessage {
@@ -319,6 +357,10 @@ public:
     engine.bank=demo(0);
  }
  ~Plugin() override {
+   #if REBORN_FACTORY_ONLY
+    {ScopedLock guard(ui);shuttingDown=true;}
+    if(libraryOperations)libraryOperations->removeAllJobs(true,-1);
+   #endif
     catalogueChangedMessage->detach();
     ++generation;worker.removeAllJobs(true,-1);
  }

@@ -1,5 +1,6 @@
 #pragma once
 #include "ExpansionTrust.h"
+#include "LibraryOrder.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include <atomic>
 #include <filesystem>
@@ -12,7 +13,9 @@
 #include <stdexcept>
 
 namespace reborn {
+class LibraryManagement;
 class ExpansionContent {
+    friend class LibraryManagement;
     using Path = std::filesystem::path;
     using File = juce::File;
     using String = juce::String;
@@ -77,7 +80,7 @@ class ExpansionContent {
 
     struct Pack {
         Path content;
-        String id, name;
+        String id, name, manifestDigest;
         juce::StringArray instruments;
         std::map<String, String> hashes;
 
@@ -90,6 +93,7 @@ class ExpansionContent {
             if (std::filesystem::symlink_status(sig).type() != std::filesystem::file_type::not_found)
                 signature = boundedRead(sig, 8192);
             if (!ExpansionTrust::accepts(id, manifest, signature)) throw Unauthorised{};
+            manifestDigest = juce::SHA256(manifest).toHexString();
             juce::var parsed;
             const auto text = String::fromUTF8(static_cast<const char*>(manifest.getData()), static_cast<int>(manifest.getSize()));
             require(juce::JSON::parse(text, parsed).wasOk() && parsed.getDynamicObject(), "Invalid expansion manifest");
@@ -140,6 +144,7 @@ class ExpansionContent {
 
 public:
     class Snapshot {
+        friend class LibraryManagement;
         std::map<String, Pack> packs;
         std::map<String, Bank> banks;
         juce::StringArray catalogue;
@@ -258,8 +263,13 @@ private:
         static auto cache = std::make_shared<VerificationCache>();
         return cache;
     }
+    static std::shared_ptr<const Snapshot> scanInstalled() {
+        auto snapshot = std::make_shared<Snapshot>(rootDirectory(), sharedVerification());
+        if (!snapshot->scanFailed()) LibraryOrder::rememberInstalled(snapshot->ids());
+        return snapshot;
+    }
     static std::shared_ptr<const Snapshot>& activeCatalogue() {
-        static std::shared_ptr<const Snapshot> snapshot = std::make_shared<Snapshot>(rootDirectory(), sharedVerification());
+        static std::shared_ptr<const Snapshot> snapshot = scanInstalled();
         return snapshot;
     }
 public:
@@ -268,7 +278,7 @@ public:
         static std::mutex refreshMutex;
         const std::lock_guard<std::mutex> lock(refreshMutex);
         auto& current = activeCatalogue();
-        std::shared_ptr<const Snapshot> next = std::make_shared<Snapshot>(rootDirectory(), sharedVerification());
+        auto next = scanInstalled();
         if (!next->scanFailed()) std::atomic_store(&current, next);
         return next;
     }

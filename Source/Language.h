@@ -29,11 +29,6 @@
     badge(g,{1560,155,128,44},tr("Français","French"),p.french);
     badge(g,{1694,155,122,44},"English",!p.french);
     if(p.french || tab==5)title({1515,260,250,37},"INSTRUMENT "+letter(libraryLayer()));
-#if REBORN_FACTORY_ONLY
-    // Cover the SFZ import action printed on both language versions of the artwork.
-    fill(g,{42,940,319,56},back);
-    badge(g,{44,943,315,51},tr("Ouvrir un preset…","Open preset…"),true);
-#endif
     if(!p.french)return;
     title({79,263,221,35},tr("BIBLIOTHÈQUE",""));
 #if !REBORN_FACTORY_ONLY

@@ -39,6 +39,16 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  bool wasFrench=false;
  void timerCallback()override{
     ScopedLock guard(p.ui);syncPreview();syncRegionFinder();
+   #if REBORN_FACTORY_ONLY
+    if(p.removalNotice){
+        const auto notice=std::move(*p.removalNotice);
+        p.removalNotice.reset();
+        const auto message=notice.outcome.wasOk()
+            ? tr("Librairie placée dans la corbeille : ","Library moved to the trash: ")+notice.name
+            : notice.outcome.getErrorMessage();
+        showLibraryMessage(message);
+    }
+   #endif
     if(wasFrench!=p.french){words();wasFrench=p.french;}
     masterPeaks=p.outputMeter.read();
     if(tab==4 && fxSelected>=0) spectrum.update(p.outputTap, juce::Time::getMillisecondCounterHiRes());

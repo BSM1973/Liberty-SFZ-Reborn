@@ -16,6 +16,8 @@ on:
       - 'Source/Plugin.cpp'
       - 'Tests/Factory.cpp'
       - 'Tests/PublisherInstall.h'
+      - 'Tests/BankManagement.h'
+      - 'Source/Library*'
       - 'packaging/PublisherPublicKey.pem'
       - 'cmake/ExpansionTrust.cmake'
       - 'Source/Bank.h'
