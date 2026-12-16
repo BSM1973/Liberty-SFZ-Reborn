@@ -54,12 +54,33 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(tab==4 && fxSelected>=0) spectrum.update(p.outputTap, juce::Time::getMillisecondCounterHiRes());
     repaint();
  }
- void menu(StringArray list,std::function<void(int)> f,Box anchor={},int selected=-1){
+ struct MenuSkin final : LookAndFeel_V4 {
+    MenuSkin(){
+        setColour(PopupMenu::backgroundColourId,Colour(0xff172332));
+        setColour(PopupMenu::textColourId,Colour(0xffe1eaf4));
+        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff254956));
+        setColour(PopupMenu::highlightedTextColourId,Colour(0xffa4f5ff));
+        setColour(PopupMenu::headerTextColourId,Colour(0xff85dce7));
+    }
+    Font getPopupMenuFont() override { return Font(FontOptions(15.f)); }
+    void drawPopupMenuBackground(Graphics& g,int width,int height) override {
+        g.fillAll(Colour(0xff172332));
+        g.setColour(Colour(0xff426073));
+        g.drawRoundedRectangle(Rectangle<float>(float(width),float(height)).reduced(.5f),5.f,1.f);
+    }
+ };
+ PopupMenu::Options menuOptions(PopupMenu& popup,Box anchor){
+    static MenuSkin skin;
+    popup.setLookAndFeel(&skin);
+    const auto area=localAreaToGlobal(anchor.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt());
+    return PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area)
+        .withPreferredPopupDirection(PopupMenu::Options::PopupDirection::downwards)
+        .withMinimumWidth(jmax(150,area.getWidth())).withStandardItemHeight(29).withMaximumNumColumns(1);
+ }
+ void menu(StringArray list,std::function<void(int)> f,Box anchor,int selected){
     PopupMenu m;
     for(int i=0;i<list.size();++i)m.addItem(i+1,list[i],true,i==selected);
-    auto options=PopupMenu::Options().withTargetComponent(this);
-    if(!anchor.isEmpty())
-        options=options.withTargetScreenArea(localAreaToGlobal(anchor.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt()));
+    const auto options=menuOptions(m,anchor);
     m.showMenuAsync(options,[safe=Component::SafePointer<Editor>(this),f](int n){
         if(safe&&n){ScopedLock guard(safe->p.ui);f(n-1);safe->p.publish();}
     });
@@ -456,12 +477,12 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(tab<=1){
         if(tab==0 && playFilterMenu().contains(x,y))
             menu(filters,[this](int i){s.filter=i;},playFilterMenu(),s.filter);
-        if(tab==1 && at(1298,750,128,40))menu(modes,[this](int i){s.mode=i;});
+        if(tab==1 && at(1298,750,128,40))menu(modes,[this](int i){s.mode=i;},{1298,750,128,40},s.mode);
     }else if(tab==2){
         modulationMouse(x,y,e.getNumberOfClicks()>1);
     }else if(tab==3){
-        if(at(1303,250,122,51))menu(curves,[this](int i){s.curve=i;});
-        if(at(1285,710,140,48))menu({tr("1 voix","1 voice"),tr("8 voix","8 voices"),tr("16 voix","16 voices"),tr("32 voix","32 voices"),tr("64 voix","64 voices")},[this](int i){s.voices=i?4<<i:1;});
+        if(at(1303,250,122,51))menu(curves,[this](int i){s.curve=i;},{1303,250,122,51},s.curve);
+        if(at(1285,710,140,48))menu({tr("1 voix","1 voice"),tr("8 voix","8 voices"),tr("16 voix","16 voices"),tr("32 voix","32 voices"),tr("64 voix","64 voices")},[this](int i){s.voices=i?4<<i:1;},{1285,710,140,48},s.voices==1?0:s.voices==8?1:s.voices==16?2:s.voices==32?3:4);
         if(at(778,858,91,46))s.legato=!s.legato;
     }else if(tab==4){
         fxMouse(x,y,e.getNumberOfClicks()>1);

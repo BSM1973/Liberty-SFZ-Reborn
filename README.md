@@ -1,6 +1,6 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software · version 0.9.2 · JUCE et C++17.
+Instrument virtuel de Liberty Music Software · version 0.9.3 · JUCE et C++17.
 
 ## Édition client
 
@@ -12,7 +12,7 @@ Les installateurs de test se trouvent dans le dernier build vert de **Native ins
 
 ## Installer une librairie achetée
 
-**Mettre le lecteur à jour.** Quitter la station audio et le lecteur autonome, puis installer **Liberty SFZ Reborn 0.9.2**. Le lecteur retrouve les banques déjà installées avec l’identité éditeur de Liberty Music Software. Leurs installateurs et les projets existants restent utilisables.
+**Mettre le lecteur à jour.** Quitter la station audio et le lecteur autonome, puis installer **Liberty SFZ Reborn 0.9.3**. Le lecteur retrouve les banques déjà installées avec l’identité éditeur de Liberty Music Software. Leurs installateurs et les projets existants restent utilisables.
 
 Pour une nouvelle banque, exécuter son installateur Mac ou Windows. Dans **Bibliothèque**, cliquer sur **Actualiser les librairies**. Si plusieurs librairies sont disponibles, ouvrir **Toutes les catégories** et choisir le nom donné à la librairie dans Liberty Library Studio. Ses instruments SFZ apparaissent alors dans la liste et se jouent hors ligne.
 

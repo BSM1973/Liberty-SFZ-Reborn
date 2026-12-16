@@ -119,10 +119,14 @@
         if(x<480)target=i;
         else if(x<750){
             target=i;
-            const auto paths=p.library;
-            StringArray list;
-            for(int j=0;j<paths.size();++j)
+            std::vector<int> visible;
+            for(int j=0;j<p.library.size();++j)visible.push_back(j);
+            collapseDemoCopies(visible,p.paths[i]);
+            StringArray paths,list;
+            for(const auto j:visible){
+                paths.add(p.library[j]);
                 list.add(j<names.size()?p.label(j):p.label(j)+"  /  "+librarySubtitle(j));
+            }
             menu(list,[this,i,paths](int j){
                 if(p.library.contains(paths[j])){stopPreview();p.load(paths[j],i);}
             },{483,top,259,48},paths.indexOf(p.paths[i]));

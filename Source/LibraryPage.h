@@ -138,6 +138,23 @@ String selectedPackKey() const {
 }
 #endif
 
+// Merge the two known demo aliases only when both survived the current filters.
+void collapseDemoCopies(std::vector<int>& visible,const String& active) const {
+#if REBORN_FACTORY_ONLY && defined(REBORN_STOCK_FACTORY)
+    if(!ExpansionContent::installed()->hasStockGlassStudio())return;
+    for(const auto* entry:{"GlassKeys.sfz","Alternance.sfz"}){
+        const auto built=p.library.indexOf(String("factory:")+entry);
+        const auto pack=p.library.indexOf(String("pack:glass-studio/")+entry);
+        if(built<0 || pack<0)continue;
+        const auto a=std::find(visible.begin(),visible.end(),built);
+        const auto b=std::find(visible.begin(),visible.end(),pack);
+        if(a!=visible.end() && b!=visible.end())visible.erase(active==p.library[built]?b:a);
+    }
+#else
+    ignoreUnused(visible,active);
+#endif
+}
+
 void filterList() {
     const auto query=search.getText().trim();
     const bool catalogueChanged=lastCategory<0 || lastLibraryRevision!=p.libraryRevision;
@@ -153,7 +170,7 @@ void filterList() {
         }
        #endif
     }
-    if(catalogueChanged || lastQuery!=query || lastCategory!=category ||
+    if(catalogueChanged || lastActiveId!=activeLibraryId() || lastLibraryLayer!=libraryLayer() || lastQuery!=query || lastCategory!=category ||
        lastFavourites!=favourites || (favourites && lastStars!=p.favs)){
         if(lastQuery!=query || lastCategory!=category || lastFavourites!=favourites)scroll=0;
         lastLibraryRevision=p.libraryRevision;lastQuery=query;lastCategory=category;
@@ -174,6 +191,8 @@ void filterList() {
             if(std::all_of(terms.begin(),terms.end(),[&fields](const String& term){return fields.contains(term);}))
                 rows.push_back(i);
         }
+        const auto active=activeLibraryId();
+        collapseDemoCopies(rows,isPositiveAndBelow(active,p.library.size())?p.library[active]:String{});
     }
     const int active=activeLibraryId();
     if(catalogueChanged || lastActiveId!=active || lastLibraryLayer!=libraryLayer()){
@@ -276,8 +295,7 @@ void manageSelectedLibrary(const LibraryManagement::Library& bank,bool deleting)
     order.addItem(1,index>0?tr("Monter avant « ","Move above “")+labels[index-1]+tr(" »","”"):tr("Monter","Move up"),index>0);
     order.addItem(2,index+1<labels.size()?tr("Descendre après « ","Move below “")+labels[index+1]+tr(" »","”"):tr("Descendre","Move down"),
                   index+1<labels.size());
-    const auto area=localAreaToGlobal(reorderLibrariesButton().toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt());
-    order.showMenuAsync(PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area),
+    order.showMenuAsync(menuOptions(order,reorderLibrariesButton()),
         [safe=Component::SafePointer<Editor>(this),key](int result){
             if(safe && (result==1 || result==2))safe->shiftLibrary(key,result==1?-1:1);
         });
@@ -306,8 +324,7 @@ void chooseManagedLibrary(bool deleting){
         choose.addItem(int(it-banks.begin())+1,label);
     }
     const auto box=deleting?removeLibraryButton():reorderLibrariesButton();
-    const auto area=localAreaToGlobal(box.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt());
-    choose.showMenuAsync(PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area),
+    choose.showMenuAsync(menuOptions(choose,box),
         [safe=Component::SafePointer<Editor>(this),banks,deleting](int result){
             if(safe && result>0 && result<=int(banks.size())){
                 ScopedLock lock(safe->p.ui);

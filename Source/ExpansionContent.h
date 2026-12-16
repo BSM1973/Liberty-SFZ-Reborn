@@ -189,6 +189,10 @@ public:
         const juce::StringArray& acceptedLibraries() const { return libraryNames; }
         const juce::StringArray& untrustedLibraries() const { return denied; }
         const juce::StringArray& invalidLibraries() const { return incomplete; }
+        bool hasStockGlassStudio() const {
+            const auto pack=packs.find("glass-studio");
+            return pack!=packs.end() && pack->second.manifestDigest==ExpansionTrust::demoDigest;
+        }
         bool scanFailed() const { return readError; }
         const juce::StringArray& ids() const { return catalogue; }
         bool contains(const String& id) const { return banks.count(id) != 0; }

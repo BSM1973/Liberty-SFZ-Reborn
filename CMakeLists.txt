@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LibertySFZReborn VERSION 0.9.2 LANGUAGES C CXX)
+project(LibertySFZReborn VERSION 0.9.3 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 add_executable(EngineTest Tests/Engine.cpp)
@@ -162,12 +162,15 @@ if(REBORN_FACTORY_ONLY)
   list(GET REBORN_FACTORY_ENTRIES 0 first_factory_bank)
   file(REAL_PATH "${REBORN_FACTORY_DIR}" factory_dir)
   file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/Examples" examples_dir)
+  if(factory_dir STREQUAL examples_dir)
+    target_compile_definitions(Reborn PRIVATE REBORN_STOCK_FACTORY=1)
+  endif()
   if(factory_dir STREQUAL examples_dir AND "Articulations.sfz" IN_LIST REBORN_FACTORY_ENTRIES
        AND "GlassKeys.sfz" IN_LIST REBORN_FACTORY_ENTRIES AND "Alternance.sfz" IN_LIST REBORN_FACTORY_ENTRIES)
     juce_add_console_app(FactoryTest PRODUCT_NAME "Reborn Customer Catalogue Test")
     reborn_enable_library_trash(FactoryTest)
     target_sources(FactoryTest PRIVATE Tests/Factory.cpp Source/ExpansionContent.cpp)
-    target_compile_definitions(FactoryTest PRIVATE REBORN_FACTORY_ONLY=1 REBORN_VERSION="${PROJECT_VERSION}"
+    target_compile_definitions(FactoryTest PRIVATE REBORN_FACTORY_ONLY=1 REBORN_STOCK_FACTORY=1 REBORN_VERSION="${PROJECT_VERSION}"
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1 NOMINMAX=1)
     target_link_libraries(FactoryTest PRIVATE Faces RebornFactoryContent RebornExpansionTrust juce::juce_audio_utils
         juce::juce_dsp juce::juce_recommended_config_flags)

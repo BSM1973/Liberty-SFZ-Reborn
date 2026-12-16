@@ -50,8 +50,9 @@
         if(play){g.setColour(cyan);g.drawRect(b,2);}
     }
     text(g,{425,875,990,32},m.mode==0?tr("En direct, le motif est inactif. Choisissez Arpégiateur ou Séquenceur pour le jouer.","Direct plays scales and chords. Select a rhythmic mode to play the pattern."):
-        tr("Maintenez des notes. Cliquez sur un numéro pour activer ou couper ce pas.","Hold notes. Click a step number to enable or mute it."),18,white);
-    text(g,{425,908,990,32},tr("Glissez la barre pour la vélocité et le nombre du bas pour les demi-tons.","Drag the bar for velocity and the lower number for semitones."),18,white);
+        m.mode==1?tr("Arpégiateur : les notes tenues jouent une par une, dans l’ordre choisi.","Arpeggiator: held notes play one at a time in the selected order."):
+        tr("Séquenceur : chaque pas actif rejoue ensemble les notes tenues, transposées du nombre indiqué.","Sequencer: each active step plays the held notes together at its pitch offset."),18,white);
+    text(g,{425,908,990,32},tr("Numéro : jouer ou couper le pas. Barre : vélocité. Valeur du bas : transposition en demi-tons.","Click the number to toggle a step. Drag the bar for velocity or the lower value for semitones."),18,white);
     badge(g,{427,951,205,40},tr("Ouvrir un preset","Load preset"));
     badge(g,{643,951,210,40},tr("Enregistrer","Save preset"));
     text(g,{867,951,540,40},tr("Maj pour affiner · Double-clic pour rétablir","Shift for fine adjustment · Double-click to reset"),17,cyan);
@@ -100,7 +101,7 @@
                 if(i==8)a.root=value;
                 if(i==9)a.scale=value;
                 if(i==10)a.chord=value;
-            });
+            },{427+(i%6)*165,341+(i/6)*83,155,43},i==2?m.division:i==6?m.order:i==8?m.root:i==9?m.scale:m.chord);
         }
     }
     for(int i=0;i<32;i++){
