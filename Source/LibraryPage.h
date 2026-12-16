@@ -229,7 +229,7 @@ static Box removeLibraryButton()    { return {209,946,150,46}; }
 
 void showLibraryMessage(const String& message){
     AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
-        tr("Bibliothèque","Library"),message,"OK",this);
+        tr("Bibliothèque","Library"),message,"OK",this,ModalCallbackFunction::create([](int){}));
 }
 
 void shiftLibrary(const String& key,int direction){
@@ -343,7 +343,8 @@ void scanInstalledLibraries() {
     if(lines.isEmpty())lines.add(tr("Aucune librairie installée. Ouvre l’installateur fourni avec ta banque de sons.",
                                    "No libraries installed. Open the installer supplied with your sounds."));
     AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
-        tr("Librairies installées","Installed libraries"),lines.joinIntoString("\n\n"),"OK",this);
+        tr("Librairies installées","Installed libraries"),lines.joinIntoString("\n\n"),"OK",this,
+        ModalCallbackFunction::create([](int){}));
 }
 #endif
 

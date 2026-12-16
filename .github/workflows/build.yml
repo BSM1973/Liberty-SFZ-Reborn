@@ -50,6 +50,7 @@ jobs:
       - name: Play the installed library and reopen its session in the VST3 host
         run: cmake --build build --config Release --target VerifyInstalledDemoLibrary
       - name: Test moving the selected library to the system Trash
+        timeout-minutes: 3
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
