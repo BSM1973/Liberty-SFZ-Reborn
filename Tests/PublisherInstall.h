@@ -23,7 +23,11 @@ void checkPublisherInstallation(const File& fixture) {
     require(entry.isNotEmpty() && !player->library.contains(bank) && !player->library.contains(foreign),
             "Wrong initial customer catalogue");
     const File package(fixture.getChildFile("installer-path").loadFileAsString());
-    require(package.existsAsFile() && package.isAChildOf(fixture), "Publisher package missing");
+    require(package.existsAsFile(), "Publisher package missing");
+    const auto canonicalPackage = std::filesystem::canonical(std::filesystem::u8path(package.getFullPathName().toStdString()));
+    const auto canonicalFixture = std::filesystem::canonical(std::filesystem::u8path(fixture.getFullPathName().toStdString()));
+    const auto relative = canonicalPackage.lexically_relative(canonicalFixture);
+    require(!relative.empty() && *relative.begin() != "..", "Installer outside the test fixture");
     ChildProcess installer;
     require(installer.start(StringArray{"/usr/bin/sudo", "-n", "/usr/sbin/installer", "-pkg",
             package.getFullPathName(), "-target", "/"}), "Could not run macOS Installer");
