@@ -68,6 +68,20 @@ public:
     #endif
     return files;
  }
+ #if REBORN_FACTORY_ONLY
+ std::shared_ptr<const ExpansionContent::Snapshot> refreshLibraries(){
+    const auto snapshot=ExpansionContent::refresh();
+    if(snapshot->scanFailed())return snapshot;
+    ScopedLock lock(ui);
+    auto files=names;
+    files.addArray(FactoryContent::ids());
+    files.addArray(snapshot->ids());
+    library=std::move(files);
+    selected=library.indexOf(paths[0]);
+    ++libraryRevision; // A pack update can change its name without changing the instrument IDs.
+    return snapshot;
+ }
+ #endif
  static bool includedSound(const String& id){
     #if REBORN_FACTORY_ONLY
     if(FactoryContent::contains(id) || ExpansionContent::contains(id))return true;
@@ -349,7 +363,7 @@ public:
     if(!isPositiveAndBelow(i,library.size()))return {};
     if(i<names.size())return names[i];
     #if REBORN_FACTORY_ONLY
-    return ExpansionContent::contains(library[i]) ? ExpansionContent::label(library[i]) : FactoryContent::label(library[i]);
+    return ExpansionContent::isBankId(library[i]) ? ExpansionContent::label(library[i]) : FactoryContent::label(library[i]);
     #else
     return File(library[i]).getFileNameWithoutExtension();
     #endif
@@ -430,8 +444,9 @@ public:
             if(id>=0)next=demo(id);
             else{
                 #if REBORN_FACTORY_ONLY
-                const bool expansion=ExpansionContent::contains(path);
-                auto source=expansion ? ExpansionContent::sourceFor(path) : FactoryContent::sourceFor(path);
+                const auto catalogue=ExpansionContent::installed();
+                const bool expansion=ExpansionContent::isBankId(path);
+                auto source=expansion ? catalogue->sourceFor(path) : FactoryContent::sourceFor(path);
                 #else
                 if(!localBankReference(path))throw std::runtime_error("Missing SFZ");
                 const File sfz(path);
@@ -445,7 +460,7 @@ public:
                 next=parse(std::move(source),[&](string file){
                     const auto ref=String::fromUTF8(file.c_str());
                     #if REBORN_FACTORY_ONLY
-                    const auto f=expansion ? ExpansionContent::sampleFor(path,ref) : FactoryContent::sampleFor(path,ref);
+                    const auto f=expansion ? catalogue->sampleFor(path,ref) : FactoryContent::sampleFor(path,ref);
                     const auto unreadable=SampleFault::unreadableSource;
                     #else
                     const auto [f,mapped]=sampleFile(sfz,ref,folders);

@@ -46,6 +46,9 @@ float play(Plugin& p,int note){
 }
 
 #include "Expansion.h"
+#if JUCE_MAC
+ #include "PublisherInstall.h"
+#endif
 
 // This fixture uses the stock SFZ catalogue; private content is tested through
 // VST3HostTest --catalogue-smoke without presuming the owner's note mapping.
@@ -207,6 +210,13 @@ int main(int argc,char** argv){
         const auto temp=File::getSpecialLocation(File::tempDirectory).getChildFile("Reborn-"+Uuid().toString());
         require(temp.createDirectory().wasOk(),"Cannot create temporary test folder");
         const ScopeGuard cleanup{[&]{temp.deleteRecursively();}};
+       #if JUCE_MAC
+        if(argc==3 && arg(1)=="--publisher-installation"){
+            checkPublisherInstallation(File(arg(2)));
+            std::cout<<"Signed Library Studio installer discovered, played and recalled in factory-only reader\n";
+            return 0;
+        }
+       #endif
         if(argc==3 && arg(1)=="--missing-expansion"){
             beforeExpansionInstall(File::getCurrentWorkingDirectory().getChildFile(arg(2)));
             std::cout<<"Missing library preserved in pre-install DAW autosave\n";

@@ -69,7 +69,7 @@ void updateLibraryFolders() {
 #if REBORN_FACTORY_ONLY
     packNames.clear();
     for(const auto& id:p.library){
-        if(ExpansionContent::contains(id)){
+        if(ExpansionContent::isBankId(id)){
             const auto group=id.upToFirstOccurrenceOf("/",false,false);
             const auto name=ExpansionContent::libraryName(id);
             packNames.set(group,name);
@@ -203,6 +203,40 @@ void stepLibrary(int direction) {
     scroll=jlimit(jmax(0,index-4),index,scroll);
 }
 
+#if REBORN_FACTORY_ONLY
+static Box refreshLibrariesButton() { return {44,900,315,38}; }
+
+void scanInstalledLibraries() {
+    // Collect only catalogues here. Sample validation and opening stay on the bank worker.
+    const auto scan=p.refreshLibraries();
+    if(!scan->scanFailed()){
+        category=0;favourites=false;search.setText({},false);
+        filterList();
+        if(packNames.size()==1){
+            category=cats.size()+1;
+            filterList();
+        }
+    }
+    StringArray lines;
+    if(scan->scanFailed())lines.add(tr("Le dossier des librairies est inaccessible.",
+                                       "The library folder could not be read."));
+    if(!scan->acceptedLibraries().isEmpty())
+        lines.add(tr("Disponibles dans la bibliothèque : ","Available in the library: ")+scan->acceptedLibraries().joinIntoString(", "));
+    if(!scan->untrustedLibraries().isEmpty()){
+        lines.add(tr("Signature non reconnue : ","Unrecognised signature: ")+scan->untrustedLibraries().joinIntoString(", "));
+        lines.add(tr("Pour jouer ces sons, utilise le lecteur associé à la signature de leur éditeur.",
+                     "To play these sounds, use the player linked to their publisher’s signature."));
+    }
+    if(!scan->invalidLibraries().isEmpty())
+        lines.add(tr("Installation incomplète ou illisible. Réinstalle : ","Incomplete or unreadable installation. Reinstall: ")
+                  +scan->invalidLibraries().joinIntoString(", "));
+    if(lines.isEmpty())lines.add(tr("Aucune librairie installée. Ouvre l’installateur fourni avec ta banque de sons.",
+                                   "No libraries installed. Open the installer supplied with your sounds."));
+    AlertWindow::showMessageBoxAsync(MessageBoxIconType::InfoIcon,
+        tr("Librairies installées","Installed libraries"),lines.joinIntoString("\n\n"),"OK",this);
+}
+#endif
+
 bool libraryMouse(int x,int y) {
     if(Box(315,258,45,44).contains(x,y)){
         favourites=!favourites;filterList();
@@ -216,6 +250,10 @@ bool libraryMouse(int x,int y) {
             const int id=rows[row];
             if(x>311)star(id);else assignSound(p.library[id]);
         }
+#if REBORN_FACTORY_ONLY
+    }else if(refreshLibrariesButton().contains(x,y)){
+        scanInstalledLibraries();
+#endif
     }else if(Box(43,941,317,54).contains(x,y)){
 #if REBORN_FACTORY_ONLY
         presetFile(false);
@@ -231,6 +269,9 @@ bool libraryMouse(int x,int y) {
 
 void library(Graphics& g) {
     filterList();
+#if REBORN_FACTORY_ONLY
+    badge(g,refreshLibrariesButton(),tr("Actualiser les librairies","Refresh libraries"));
+#endif
     const int active=activeLibraryId();
     if(favourites)badge(g,{316,259,42,42},String::charToString(0x2605),true);
     if(category || p.french)modSelect(g,libraryCategory(),categoryName(category));

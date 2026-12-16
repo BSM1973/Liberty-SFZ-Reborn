@@ -16,6 +16,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DREBORN_FACTORY_ONLY=ON
       - run: cmake --build build --config Release --parallel 3
+      - name: Check the publisher identity in every customer player
+        shell: bash
+        run: python3 packaging/test-publisher-binding.py packaging/PublisherPublicKey.pem build/Reborn_artefacts/Release
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Read installer version from CMake
         shell: bash

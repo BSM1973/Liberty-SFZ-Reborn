@@ -1,7 +1,9 @@
 #pragma once
 #include "ExpansionTrust.h"
 #include <juce_cryptography/juce_cryptography.h>
+#include <atomic>
 #include <filesystem>
+#include <memory>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -71,6 +73,8 @@ class ExpansionContent {
         return extensions.contains(ext) && path.containsChar('.');
     }
 
+    struct Unauthorised : std::exception {};
+
     struct Pack {
         Path content;
         String id, name;
@@ -85,7 +89,7 @@ class ExpansionContent {
             Bytes signature;
             if (std::filesystem::symlink_status(sig).type() != std::filesystem::file_type::not_found)
                 signature = boundedRead(sig, 8192);
-            require(ExpansionTrust::accepts(id, manifest, signature), "Unauthorised expansion");
+            if (!ExpansionTrust::accepts(id, manifest, signature)) throw Unauthorised{};
             juce::var parsed;
             const auto text = String::fromUTF8(static_cast<const char*>(manifest.getData()), static_cast<int>(manifest.getSize()));
             require(juce::JSON::parse(text, parsed).wasOk() && parsed.getDynamicObject(), "Invalid expansion manifest");
@@ -128,35 +132,48 @@ class ExpansionContent {
         static std::optional<Stamp> read(const Path& path);
     };
 
+    struct VerifiedFile { Stamp stamp; String digest; };
+    struct VerificationCache {
+        std::mutex mutex;
+        std::map<Path, VerifiedFile> files;
+    };
+
 public:
     class Snapshot {
         std::map<String, Pack> packs;
         std::map<String, Bank> banks;
         juce::StringArray catalogue;
-        mutable std::mutex mutex;
-        mutable std::map<Path, Stamp> verified;
+        std::shared_ptr<VerificationCache> cache;
+        juce::StringArray libraryNames, denied, incomplete;
+        bool readError = false;
         const Bank& bank(const String& id) const {
             const auto it = banks.find(id);
             if (it == banks.end()) throw std::runtime_error("Expansion instrument is not installed");
             return it->second;
         }
     public:
-        explicit Snapshot(const File& folder) {
+        explicit Snapshot(const File& folder, std::shared_ptr<VerificationCache> verification = std::make_shared<VerificationCache>())
+            : cache(std::move(verification)) {
             const auto root = native(folder);
-            if (!directPath(root)) return;
+            if (!folder.exists()) return;
+            if (!directPath(root)) { readError = true; return; }
             std::error_code error;
-            std::filesystem::directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied,error), end;
+            std::filesystem::directory_iterator it(root, std::filesystem::directory_options::none,error), end;
             for (; !error && it != end; it.increment(error)) {
-                if (!it->is_directory(error)) { error.clear(); continue; }
+                if (!it->is_directory(error)) { if (error) readError = true; error.clear(); continue; }
+                const auto id = utf8(it->path().filename());
                 try {
-                    const auto id = utf8(it->path().filename());
                     packs.try_emplace(id, it->path());
+                } catch (const Unauthorised&) {
+                    denied.add(id);
                 } catch (const std::exception&) {
-                    // One incomplete installation must not hide other libraries.
+                    incomplete.add(id);
                 }
             }
+            if (error) readError = true;
             for (const auto& item : packs) {
                 const auto& pack = item.second;
+                libraryNames.add(pack.name);
                 for (const auto& entry : pack.instruments) {
                     const auto id = "pack:" + pack.id + "/" + entry;
                     banks.emplace(id, Bank{pack, entry});
@@ -164,6 +181,10 @@ public:
                 }
             }
         }
+        const juce::StringArray& acceptedLibraries() const { return libraryNames; }
+        const juce::StringArray& untrustedLibraries() const { return denied; }
+        const juce::StringArray& invalidLibraries() const { return incomplete; }
+        bool scanFailed() const { return readError; }
         const juce::StringArray& ids() const { return catalogue; }
         bool contains(const String& id) const { return banks.count(id) != 0; }
         String label(const String& id) const { return bank(id).entry.fromLastOccurrenceOf("/", false, false).dropLastCharacters(4); }
@@ -188,9 +209,9 @@ public:
             const auto before = Stamp::read(path);
             require(before.has_value(), "Expansion sample missing");
             {
-                const std::lock_guard<std::mutex> lock(mutex);
-                const auto known = verified.find(path);
-                if (known != verified.end() && known->second == *before) return file;
+                const std::lock_guard<std::mutex> lock(cache->mutex);
+                const auto known = cache->files.find(path);
+                if (known != cache->files.end() && known->second.stamp == *before && known->second.digest == hash->second) return file;
             }
             // Only bank loaders reach the hash operation. Cache and waveform workers
             // recheck identity and change time before reopening a verified sample.
@@ -199,18 +220,18 @@ public:
                     "Expansion sample does not match its signed manifest");
             const auto after = Stamp::read(path);
             require(after && *before == *after, "Expansion sample changed during validation");
-            const std::lock_guard<std::mutex> lock(mutex);
-            verified.insert_or_assign(path, *after);
+            const std::lock_guard<std::mutex> lock(cache->mutex);
+            cache->files.insert_or_assign(path, VerifiedFile{*after, hash->second});
             return file;
         }
         bool isInstalledAsset(const File& file) const {
             const auto path = native(file);
             Stamp saved{};
             {
-                const std::lock_guard<std::mutex> lock(mutex);
-                const auto found = verified.find(path);
-                if (found == verified.end()) return false;
-                saved = found->second;
+                const std::lock_guard<std::mutex> lock(cache->mutex);
+                const auto found = cache->files.find(path);
+                if (found == cache->files.end()) return false;
+                saved = found->second.stamp;
             }
             const auto current = Stamp::read(path);
             return current && *current == saved;
@@ -231,16 +252,35 @@ public:
        #endif
         return root.getChildFile("Liberty Music Software/Liberty SFZ Reborn/Libraries");
     }
-    static const Snapshot& installed() {
-        static const Snapshot result(rootDirectory());
-        return result;
+private:
+    // Open voices keep streaming previously verified, unchanged files across a catalogue refresh.
+    static std::shared_ptr<VerificationCache> sharedVerification() {
+        static auto cache = std::make_shared<VerificationCache>();
+        return cache;
     }
-    static const juce::StringArray& ids() { return installed().ids(); }
-    static bool contains(const String& id) { return installed().contains(id); }
-    static String label(const String& id) { return installed().label(id); }
-    static String libraryName(const String& id) { return installed().libraryName(id); }
-    static std::string sourceFor(const String& id) { return installed().sourceFor(id); }
-    static File sampleFor(const String& id, const String& ref) { return installed().sampleFor(id,ref); }
-    static bool isInstalledAsset(const File& file) { return installed().isInstalledAsset(file); }
+    static std::shared_ptr<const Snapshot>& activeCatalogue() {
+        static std::shared_ptr<const Snapshot> snapshot = std::make_shared<Snapshot>(rootDirectory(), sharedVerification());
+        return snapshot;
+    }
+public:
+    static std::shared_ptr<const Snapshot> installed() { return std::atomic_load(&activeCatalogue()); }
+    static std::shared_ptr<const Snapshot> refresh() {
+        static std::mutex refreshMutex;
+        const std::lock_guard<std::mutex> lock(refreshMutex);
+        auto& current = activeCatalogue();
+        std::shared_ptr<const Snapshot> next = std::make_shared<Snapshot>(rootDirectory(), sharedVerification());
+        if (!next->scanFailed()) std::atomic_store(&current, next);
+        return next;
+    }
+    static juce::StringArray ids() { return installed()->ids(); }
+    static bool contains(const String& id) { return installed()->contains(id); }
+    static String label(const String& id) { return id.fromLastOccurrenceOf("/", false, false).dropLastCharacters(4); }
+    static String libraryName(const String& id) {
+        const auto snapshot = installed();
+        return snapshot->contains(id) ? snapshot->libraryName(id) : id.substring(5).upToFirstOccurrenceOf("/", false, false);
+    }
+    static std::string sourceFor(const String& id) { return installed()->sourceFor(id); }
+    static File sampleFor(const String& id, const String& ref) { return installed()->sampleFor(id,ref); }
+    static bool isInstalledAsset(const File& file) { return installed()->isInstalledAsset(file); }
 };
 }

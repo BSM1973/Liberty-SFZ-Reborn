@@ -13,9 +13,11 @@ Si tu as déjà créé ta clé avec l’ancien kit, la rubrique « Identité éd
 • Clique sur « Créer l’installateur… », choisis un dossier de livraison distinct de ton dossier de sons et saisis le mot de passe de ta clé.
 • Quand « Installateur créé » s’affiche, clique sur « Afficher le PKG » pour retrouver le fichier .pkg à livrer aux clients Mac. « Installer sur ce Mac… » ouvre l’installateur pour l’essayer.
 
-3. Faire reconnaître tes librairies par le lecteur
+3. Retrouver ta banque dans Liberty SFZ Reborn
 
-Tu peux créer tes installateurs dès maintenant. Pour jouer tes propres librairies, il te faut une version de Liberty SFZ Reborn qui reconnaît ta signature. Si le lecteur n’a pas encore été associé à ta clé, ouvre le menu (…) de la rubrique « Identité éditeur », clique sur « Exporter ma clé publique… » et transmets le fichier PublisherPublicKey.pem à la personne qui prépare le lecteur. Cette opération se fait une seule fois pour toutes les librairies signées avec cette clé. La clé privée et son mot de passe restent chez toi. La bêta publique d’origine reconnaît l’extension de démonstration Glass Studio.
+La version 0.9.1 du lecteur reconnaît la signature de Liberty Music Software. Si tu utilisais la version 0.9.0, quitte le lecteur et ta station audio, puis installe la mise à jour 0.9.1. Elle retrouve les banques déjà installées avec cette signature. Rouvre Liberty SFZ Reborn, va dans « Bibliothèque », clique sur « Toutes les catégories » et choisis le nom que tu as donné à ta librairie. Les instruments SFZ apparaissent dans la liste.
+
+Sur ton Mac éditeur, garde ta paire de clés d’origine pour que tes futures librairies soient reconnues par ce même lecteur.
 
 4. Livrer aussi une version Windows
 
@@ -23,7 +25,7 @@ Après la création du PKG, clique sur « Dossier pour Windows ». Copie le doss
 
 5. Chez le client
 
-Le client installe ton lecteur compatible une seule fois. À chaque achat, il reçoit l’installateur de la librairie pour son système, quitte sa station audio ou le lecteur autonome, installe la librairie puis rouvre le lecteur. Son nom apparaît dans le filtre de la bibliothèque. Les sons restent disponibles hors ligne.
+Le client installe ton lecteur compatible une seule fois. À chaque achat, il reçoit l’installateur de la librairie pour son système, installe la librairie puis clique sur « Actualiser les librairies » dans la bibliothèque du lecteur. Son nom apparaît dans le filtre de la bibliothèque. Les sons restent disponibles hors ligne.
 
 Pour une mise à jour, conserve « Identifiant de la librairie » et les chemins relatifs des instruments déjà vendus, augmente la version puis crée le nouvel installateur. Le client peut ainsi rouvrir ses presets.
 

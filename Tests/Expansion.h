@@ -14,6 +14,8 @@ void verifyIsolatedLibrary(const File& installed,const File& temp,const String& 
     require(sample.copyFileTo(extra),"Cannot stage private sample fixture");
     {
         ExpansionContent::Snapshot scan(root);
+        require(scan.acceptedLibraries().contains("Glass Studio") && scan.invalidLibraries().isEmpty() && scan.untrustedLibraries().isEmpty(),
+                "Installed library diagnostics disagree with its accepted signature");
         require(scan.contains(glass) && !scan.sourceFor(glass).empty(),"Copy of the installed library was not recognised");
         const auto verified=scan.sampleFor(glass,"Soft.wav");
         require(scan.isInstalledAsset(verified) && !scan.isInstalledAsset(extra),"Incorrect trusted sample membership");
@@ -38,7 +40,12 @@ void verifyIsolatedLibrary(const File& installed,const File& temp,const String& 
             && manifest.replaceWithText(text.replace("Glass Studio","Unpublished Library"))
             && copy.getChildFile("manifest.sig").replaceWithData("invalid",7),"Cannot stage unsigned catalogue change");
     ExpansionContent::Snapshot rejected(root);
-    require(!rejected.contains(glass),"A changed manifest with an invalid signature was accepted");
+    require(!rejected.contains(glass) && rejected.untrustedLibraries().contains("glass-studio")
+            && rejected.invalidLibraries().isEmpty(),"A rejected manifest was incorrectly reported or accepted");
+    require(manifest.deleteFile(),"Cannot stage incomplete installation");
+    const ExpansionContent::Snapshot incomplete(root);
+    require(!incomplete.contains(glass) && incomplete.invalidLibraries().contains("glass-studio")
+            && incomplete.untrustedLibraries().isEmpty(),"An incomplete installation was not identified");
 }
 
 // First half of the two-process test. A DAW may autosave a session while the

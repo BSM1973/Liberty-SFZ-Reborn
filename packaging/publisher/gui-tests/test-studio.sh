@@ -5,6 +5,7 @@ app=${1:?Supply the path to the built macOS .app}
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 app=$(cd "$app" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/liberty-studio.XXXXXXXX")
+work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 source_dir="$work/Sources privées"
 mkdir -p "$work/Keys" "$work/Livraisons" "$source_dir/Pianos/Mapping" "$source_dir/Prises"
@@ -62,3 +63,7 @@ for path in (expanded / "Payload").rglob("*"):
     assert stat.S_IMODE(path.stat().st_mode) & required == required, path.name
 print("Graphical publisher recognised an existing key, exported its public key, and delivered a verified signed SFZ library and Mac installer.")
 PY
+
+if [[ ${2:-} == --test-installed-reader ]]; then
+    bash "$root/packaging/publisher/gui-tests/test-installed-reader.sh" "$work" "$pack"
+fi

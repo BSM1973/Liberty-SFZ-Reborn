@@ -12,6 +12,12 @@ on:
       - 'packaging/publisher/gui/**'
       - 'packaging/publisher/gui-tests/**'
       - 'cmake/InspectFactoryBank.cpp'
+      - 'Source/Expansion*'
+      - 'Source/Plugin.cpp'
+      - 'Tests/Factory.cpp'
+      - 'Tests/PublisherInstall.h'
+      - 'packaging/PublisherPublicKey.pem'
+      - 'cmake/ExpansionTrust.cmake'
       - 'Source/Bank.h'
       - 'Source/Preprocess.h'
       - 'Source/Stream.h'
@@ -33,12 +39,12 @@ jobs:
             cmake/InspectFactoryBank.cpp -o build-studio/RebornInspectFactory
       - name: Build Liberty Library Studio
         run: bash packaging/publisher/build-studio.sh "$PWD/build-studio/RebornInspectFactory" "$PWD/build-studio/out"
-      - name: Test publishing a library with an existing key
+      - name: Publish, install and play a signed library with its paired reader
         run: |
           /usr/bin/ditto -x -k build-studio/out/Liberty-Library-Studio-Mac.zip build-studio/extracted
           app="$PWD/build-studio/extracted/Liberty Library Studio.app"
           /usr/bin/codesign --verify --deep --strict "$app"
-          bash packaging/publisher/gui-tests/test-studio.sh "$app"
+          bash packaging/publisher/gui-tests/test-studio.sh "$app" --test-installed-reader
       - uses: actions/upload-artifact@v4
         with:
           name: Liberty-Library-Studio-Mac
