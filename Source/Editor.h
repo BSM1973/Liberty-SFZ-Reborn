@@ -56,26 +56,29 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  struct MenuSkin final : LookAndFeel_V4 {
     MenuSkin(){
-        setColour(PopupMenu::backgroundColourId,Colour(0xff172332));
+        setColour(PopupMenu::backgroundColourId,Colour(0xff111c2a));
         setColour(PopupMenu::textColourId,Colour(0xffe1eaf4));
-        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff254956));
+        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff245363));
         setColour(PopupMenu::highlightedTextColourId,Colour(0xffa4f5ff));
         setColour(PopupMenu::headerTextColourId,Colour(0xff85dce7));
     }
-    Font getPopupMenuFont() override { return Font(FontOptions(15.f)); }
+    Font getPopupMenuFont() override { return Font(FontOptions(16.f)); }
     void drawPopupMenuBackground(Graphics& g,int width,int height) override {
-        g.fillAll(Colour(0xff172332));
-        g.setColour(Colour(0xff426073));
-        g.drawRoundedRectangle(Rectangle<float>(float(width),float(height)).reduced(.5f),5.f,1.f);
+        const auto bounds=Rectangle<float>(0.f,0.f,float(width),float(height)).reduced(1.f);
+        g.setColour(Colour(0xff111c2a));
+        g.fillRoundedRectangle(bounds,10.f);
+        g.setColour(Colour(0xff4b7187));
+        g.drawRoundedRectangle(bounds,10.f,1.3f);
     }
  };
  PopupMenu::Options menuOptions(PopupMenu& popup,Box anchor){
     static MenuSkin skin;
     popup.setLookAndFeel(&skin);
-    const auto area=localAreaToGlobal(anchor.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt());
+    // withTargetScreenArea expects component-local coordinates when a target component is set.
+    const auto area=anchor.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt();
     return PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area)
         .withPreferredPopupDirection(PopupMenu::Options::PopupDirection::downwards)
-        .withMinimumWidth(jmax(150,area.getWidth())).withStandardItemHeight(29).withMaximumNumColumns(1);
+        .withMinimumWidth(jmax(180,area.getWidth())).withStandardItemHeight(34).withMaximumNumColumns(1);
  }
  void menu(StringArray list,std::function<void(int)> f,Box anchor,int selected){
     PopupMenu m;

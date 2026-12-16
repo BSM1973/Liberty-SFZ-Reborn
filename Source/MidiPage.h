@@ -49,9 +49,9 @@
         if(i>=m.length)fill(g,b,back.withAlpha(.64f));
         if(play){g.setColour(cyan);g.drawRect(b,2);}
     }
-    text(g,{425,875,990,32},m.mode==0?tr("En direct, le motif est inactif. Choisissez Arpégiateur ou Séquenceur pour le jouer.","Direct plays scales and chords. Select a rhythmic mode to play the pattern."):
-        m.mode==1?tr("Arpégiateur : les notes tenues jouent une par une, dans l’ordre choisi.","Arpeggiator: held notes play one at a time in the selected order."):
-        tr("Séquenceur : chaque pas actif rejoue ensemble les notes tenues, transposées du nombre indiqué.","Sequencer: each active step plays the held notes together at its pitch offset."),18,white);
+    text(g,{425,875,990,32},m.mode==0?tr("DIRECT : les notes jouent sans motif rythmique.","DIRECT: notes play without a rhythmic pattern."):
+        m.mode==1?tr("ARPÉGIATEUR : une note tenue à la fois, suivant l’ordre et les octaves.","ARPEGGIATOR: one held note at a time, following order and octaves."):
+        tr("SÉQUENCEUR : les notes tenues jouent ensemble à chaque pas actif, avec transposition.","SEQUENCER: held notes play together at each active step, with pitch offset."),18,white);
     text(g,{425,908,990,32},tr("Numéro : jouer ou couper le pas. Barre : vélocité. Valeur du bas : transposition en demi-tons.","Click the number to toggle a step. Drag the bar for velocity or the lower value for semitones."),18,white);
     badge(g,{427,951,205,40},tr("Ouvrir un preset","Load preset"));
     badge(g,{643,951,210,40},tr("Enregistrer","Save preset"));

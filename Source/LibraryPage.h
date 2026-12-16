@@ -138,7 +138,7 @@ String selectedPackKey() const {
 }
 #endif
 
-// Merge the two known demo aliases only when both survived the current filters.
+// Deduplicate the built-in Glass Studio examples without altering any saved reference.
 void collapseDemoCopies(std::vector<int>& visible,const String& active) const {
 #if REBORN_FACTORY_ONLY && defined(REBORN_STOCK_FACTORY)
     if(!ExpansionContent::installed()->hasStockGlassStudio())return;
@@ -148,7 +148,7 @@ void collapseDemoCopies(std::vector<int>& visible,const String& active) const {
         if(built<0 || pack<0)continue;
         const auto a=std::find(visible.begin(),visible.end(),built);
         const auto b=std::find(visible.begin(),visible.end(),pack);
-        if(a!=visible.end() && b!=visible.end())visible.erase(active==p.library[built]?b:a);
+        if(a!=visible.end() && b!=visible.end())visible.erase(active==p.library[pack]?a:b);
     }
 #else
     ignoreUnused(visible,active);
