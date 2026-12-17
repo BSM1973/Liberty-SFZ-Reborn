@@ -74,11 +74,17 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  PopupMenu::Options menuOptions(PopupMenu& popup,Box anchor){
     static MenuSkin skin;
     popup.setLookAndFeel(&skin);
-    // withTargetScreenArea expects component-local coordinates when a target component is set.
+    // JUCE target areas are screen coordinates, even with an embedded parent.
+    // Parenting the popup to this editor confines its window to the plugin.
     const auto area=anchor.toFloat().transformedBy(AffineTransform::scale(scale())).toNearestInt();
-    return PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(area)
-        .withPreferredPopupDirection(PopupMenu::Options::PopupDirection::downwards)
-        .withMinimumWidth(jmax(180,area.getWidth())).withStandardItemHeight(34).withMaximumNumColumns(1);
+    const auto screenArea=localAreaToGlobal(area);
+    const auto direction=area.getCentreY()>getHeight()/2
+        ? PopupMenu::Options::PopupDirection::upwards
+        : PopupMenu::Options::PopupDirection::downwards;
+    return PopupMenu::Options().withTargetComponent(this).withParentComponent(this)
+        .withTargetScreenArea(screenArea).withPreferredPopupDirection(direction)
+        .withMinimumWidth(jmin(getWidth(),jmax(180,area.getWidth())))
+        .withStandardItemHeight(34).withMaximumNumColumns(1);
  }
  void menu(StringArray list,std::function<void(int)> f,Box anchor,int selected){
     PopupMenu m;
