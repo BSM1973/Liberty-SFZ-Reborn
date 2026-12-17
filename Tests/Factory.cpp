@@ -211,6 +211,17 @@ int main(int argc,char** argv){
         const auto temp=File::getSpecialLocation(File::tempDirectory).getChildFile("Reborn-"+Uuid().toString());
         require(temp.createDirectory().wasOk(),"Cannot create temporary test folder");
         const ScopeGuard cleanup{[&]{temp.deleteRecursively();}};
+       #if JUCE_MAC
+        if(argc==2 && arg(1)=="--remove-clean-installed-demo"){
+            requireManagementRunner();
+            const auto pack = managementPack("glass-studio");
+            const auto outcome = LibraryManagement::remove(pack, false);
+            require(outcome.wasOk() && !pack.directory.exists(),
+                    "Unmodified installer-owned library could not be moved to Trash: " + outcome.getErrorMessage());
+            std::cout<<"Unmodified installer-owned library removed without test permission overrides\n";
+            return 0;
+        }
+       #endif
         if(argc==2 && arg(1)=="--remove-installed-demo"){
             removeInstalledDemo(temp);
             std::cout<<"Native removal preserved neighbouring files, preset and unrelated layer\n";

@@ -8,6 +8,7 @@ fi
 release=$1
 version=$2
 output=$3
+tools_dir=$(dirname "$0")
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "Expected a numeric major.minor.patch version, got '$version'" >&2
     exit 2
@@ -55,6 +56,7 @@ PY
 
 /usr/bin/pkgbuild --root "$root" --install-location / --identifier "$receipt" \
     --version "$version" --ownership recommended --component-plist "$work/components.plist" \
+    --scripts "$tools_dir/library-access" \
     "$work/$installer"
 
 /usr/sbin/pkgutil --expand-full "$work/$installer" "$work/expanded"

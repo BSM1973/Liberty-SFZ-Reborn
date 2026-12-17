@@ -101,11 +101,16 @@ enum PublisherEngine {
         let pkgName = "Liberty-SFZ-Reborn-\(id)-\(version)-macOS.pkg"
         let stagedPkg = staging.appendingPathComponent(pkgName)
         if makeMacPackage {
+            let scripts = inspectorURL.deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("Resources/LibraryAccessScripts", isDirectory: true)
+            guard fm.isExecutableFile(atPath: scripts.appendingPathComponent("postinstall").path) else {
+                throw Failure("Le module de permissions des librairies est absent. Rouvre une copie complète de Liberty Library Studio.")
+            }
             progress("Création de l’installateur Mac…")
             let pkg = try PublisherProcess.run(URL(fileURLWithPath: "/usr/bin/pkgbuild"), [
             "--root", pack.path, "--install-location", "/Library/Application Support/Liberty Music Software/Liberty SFZ Reborn/Libraries/" + id,
             "--identifier", "com.libertymusicsoftware.sfzreborn.library." + id, "--version", version,
-            "--ownership", "recommended", stagedPkg.path
+            "--ownership", "recommended", "--scripts", scripts.path, stagedPkg.path
         ])
         guard pkg.status == 0, fm.isReadableFile(atPath: stagedPkg.path) else {
             throw Failure("macOS n’a pas pu créer l’installateur.\n" + pkg.output.trimmingCharacters(in: .whitespacesAndNewlines))

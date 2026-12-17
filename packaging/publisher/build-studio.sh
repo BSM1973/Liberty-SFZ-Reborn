@@ -18,7 +18,8 @@ cp "$here/Studio-Info.plist" "$contents/Info.plist"
 
 /usr/bin/plutil -lint "$contents/Info.plist"
 # Bundle verified arm64 binaries so the author installs no developer tools.
-mkdir -p "$stage/tools" "$contents/Resources/Licenses"
+mkdir -p "$stage/tools" "$contents/Resources/Licenses" "$contents/Resources/LibraryAccessScripts"
+install -m 755 "$here/../library-access/postinstall" "$contents/Resources/LibraryAccessScripts/postinstall"
 curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' \
     https://github.com/cli/cli/releases/download/v2.83.0/gh_2.83.0_macOS_arm64.zip -o "$stage/tools/gh.zip"
 echo "fecba907bc361d5e33620dbf1145f11432c39fb2b388a839463cfbb89a84820b  $stage/tools/gh.zip" | shasum -a 256 -c -

@@ -32,10 +32,10 @@ receipt="com.libertymusicsoftware.sfzreborn.library.$id"
 file="Liberty-SFZ-Reborn-$id-$version-macOS.pkg"
 mkdir -p "$output"
 
-# Scope the entire receipt to one library. Paths are data only; the package
-# does not run installation scripts or register an application or audio unit.
+# Scope the entire receipt to one library. The postinstall only repairs the
+# permissions of the Reborn catalogue and its root-owned pack directories.
 /usr/bin/pkgbuild --root "$payload" --install-location "$location" --identifier "$receipt" \
-    --version "$version" --ownership recommended "$work/$file"
+    --version "$version" --ownership recommended --scripts "$tools_dir/library-access" "$work/$file"
 /usr/sbin/pkgutil --expand-full "$work/$file" "$work/expanded"
 /usr/bin/diff -qr "$payload" "$work/expanded/Payload"
 mv -f "$work/$file" "$output/$file"

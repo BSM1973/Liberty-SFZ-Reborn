@@ -49,13 +49,27 @@ jobs:
         run: ./packaging/library-windows.ps1 -Pack build/packs/glass-studio -OutputDir build/library-installers -TestInstall
       - name: Play the installed library and reopen its session in the VST3 host
         run: cmake --build build --config Release --target VerifyInstalledDemoLibrary
+      - name: Test removal with genuine macOS installer permissions
+        if: runner.os == 'macOS'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          libraries="/Library/Application Support/Liberty Music Software/Liberty SFZ Reborn/Libraries"
+          for path in "$libraries" "$libraries/glass-studio"; do
+            [[ "$(stat -f '%u' "$path")" == 0 ]]
+            [[ "$(stat -f '%Sg' "$path")" == admin ]]
+            [[ -w "$path" ]]
+          done
+          cmake --build build --config Release --target VerifyCleanManagedDemoLibrary
+          [[ ! -e "$libraries/glass-studio" ]]
+          sudo -n /usr/sbin/installer -pkg build/library-installers/Liberty-SFZ-Reborn-glass-studio-1.0.0-macOS.pkg -target /
       - name: Test moving the selected library to the system Trash
         timeout-minutes: 3
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            # Grant the test account access to this disposable installation,
-            # so the OS does not ask an unattended runner for a password.
+            # Fixture-only access to deliberately alter the signed manifest
+            # and insert personal files. Genuine permissions were tested above.
             libraries="/Library/Application Support/Liberty Music Software/Liberty SFZ Reborn/Libraries"
             sudo -n chown "$(id -un)" "$libraries" "$libraries/glass-studio" "$libraries/glass-studio/manifest.json"
           fi

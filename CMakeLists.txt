@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LibertySFZReborn VERSION 0.9.3 LANGUAGES C CXX)
+project(LibertySFZReborn VERSION 0.9.4 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 add_executable(EngineTest Tests/Engine.cpp)
@@ -188,6 +188,11 @@ if(REBORN_FACTORY_ONLY)
     add_custom_target(VerifyManagedDemoLibrary
       COMMAND "$<TARGET_FILE:FactoryTest>" --remove-installed-demo
       DEPENDS FactoryTest VERBATIM)
+    if(APPLE)
+      add_custom_target(VerifyCleanManagedDemoLibrary
+        COMMAND "$<TARGET_FILE:FactoryTest>" --remove-clean-installed-demo
+        DEPENDS FactoryTest VERBATIM)
+    endif()
     add_test(NAME FactoryCatalogue COMMAND FactoryTest "${example_sfz}" "${CMAKE_CURRENT_BINARY_DIR}/factory-preview")
     set_tests_properties(FactoryCatalogue PROPERTIES TIMEOUT 90)
     add_test(NAME VST3Host COMMAND VST3HostTest "${reborn_vst3_bundle}" "factory:Articulations.sfz" "${example_sfz}")

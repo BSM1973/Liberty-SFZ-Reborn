@@ -39,6 +39,6 @@ bash "$root/packaging/library-macos.sh" "$work/player/packs/glass-studio" "$work
 player="$work/player/FactoryTest_artefacts/Release/FactoryTest"
 "$player" --publisher-installation "$work"
 "$player" --reorder-libraries "$work"
-# Let the runner exercise Trash without an interactive system password prompt.
-sudo -n chown "$(id -un)" "$libraries" "$libraries/glass-studio"
+# Use genuine installer-owned permissions instead of granting test-only ownership.
+[[ "$(stat -f '%u' "$libraries/glass-studio")" == 0 && -w "$libraries" && -w "$libraries/glass-studio" ]]
 "$player" --reopen-library-order "$work"
