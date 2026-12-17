@@ -15,6 +15,9 @@ mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Helpers"
 
 install -m 755 "$inspector" "$contents/Helpers/RebornInspectFactory"
 cp "$here/Studio-Info.plist" "$contents/Info.plist"
+# Shared local Apple workflow, vendored from Liberty Release Center 590f09f.
+cp "$here/notarize-library-local.sh" "$contents/Resources/notarize-library-local.sh"
+cp "$here/../library-windows.iss" "$contents/Resources/library-windows.iss"
 /usr/bin/plutil -lint "$contents/Info.plist"
 xcrun swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-macos15.0 \
     -framework SwiftUI -framework AppKit -framework CryptoKit "$here"/gui/*.swift \

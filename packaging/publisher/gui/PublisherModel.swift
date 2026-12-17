@@ -21,6 +21,10 @@ final class PublisherModel: ObservableObject {
     @Published var errorMessage: String?
     @Published private(set) var installerURL: URL?
     @Published private(set) var windowsFolderURL: URL?
+    @Published private(set) var windowsInstallerURL: URL?
+    @Published private(set) var commercialZipURL: URL?
+    @Published private(set) var deliveryFolderURL: URL?
+    @Published private(set) var notarized = false
 
     private let keys: PublisherKeys
     private let inspector: URL?
@@ -112,6 +116,10 @@ final class PublisherModel: ObservableObject {
         selected = []
         installerURL = nil
         windowsFolderURL = nil
+        windowsInstallerURL = nil
+        commercialZipURL = nil
+        deliveryFolderURL = nil
+        notarized = false
         let task = Task.detached(priority: .userInitiated) { try Self.findInstruments(in: folder) }
         scan = task
         Task {
@@ -170,7 +178,8 @@ final class PublisherModel: ObservableObject {
         }
     }
 
-    func build(to destination: URL, password: String) {
+    func build(to destination: URL, password: String, mode: PublisherDeliveryMode = .test,
+               configuration: PublisherDeliveryConfiguration = PublisherDeliveryConfiguration()) {
         guard !busy else { return }
         refreshKeys()
         guard keyStatus == .ready else { errorMessage = "Vérifie ton identité éditeur avant de créer l’installateur."; return }
@@ -179,15 +188,20 @@ final class PublisherModel: ObservableObject {
         guard !entries.isEmpty else { errorMessage = "Sélectionne au moins un instrument SFZ."; return }
         if let problem = validationMessage { errorMessage = problem; return }
         guard !password.isEmpty else { errorMessage = "Saisis le mot de passe de ta clé éditeur."; return }
+        do { try configuration.validate(mode) } catch { errorMessage = error.localizedDescription; return }
         let id = begin("Préparation de la librairie…")
         installerURL = nil
         windowsFolderURL = nil
+        windowsInstallerURL = nil
+        commercialZipURL = nil
+        deliveryFolderURL = nil
+        notarized = false
         let name = title, slug = identifier, releaseVersion = version, keys = self.keys, inspector = self.inspector
         Task {
             let result = await Task.detached(priority: .userInitiated) {
-                try PublisherEngine.build(source: source, entries: entries, name: name, id: slug,
+                try PublisherCommercial.build(source: source, entries: entries, name: name, id: slug,
                     version: releaseVersion, destination: destination, password: password,
-                    keys: keys, inspector: inspector) { progress in
+                    keys: keys, inspector: inspector, mode: mode, configuration: configuration) { progress in
                         Task { @MainActor in
                             if self.activeID == id { self.status = progress }
                         }
@@ -198,7 +212,11 @@ final class PublisherModel: ObservableObject {
             case .success(let output):
                 installerURL = output.installer
                 windowsFolderURL = output.pack
-                finish(id, message: "L’installateur de « \(name) » est prêt.")
+                windowsInstallerURL = output.windowsInstaller
+                commercialZipURL = output.commercialZip
+                deliveryFolderURL = output.folder
+                notarized = output.notarized
+                finish(id, message: "Livraison de « \(name) » prête.")
             case .failure(let error):
                 finish(id, error: error)
             }

@@ -8,10 +8,11 @@ enum PublisherProcess {
         let output: String
     }
 
-    static func run(_ executable: URL, _ arguments: [String], input: Data? = nil) throws -> Result {
+    static func run(_ executable: URL, _ arguments: [String], input: Data? = nil, environment: [String: String]? = nil) throws -> Result {
         let command = Process()
         command.executableURL = executable
         command.arguments = arguments
+        if let environment { command.environment = environment }
 
         // The small input is written while the read end is still owned by us.
         // This avoids both a full pipe and SIGPIPE if a tool exits immediately.

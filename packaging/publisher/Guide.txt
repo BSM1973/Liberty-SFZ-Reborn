@@ -1,32 +1,25 @@
-LIBERTY LIBRARY STUDIO — CRÉER UNE LIBRAIRIE POUR LIBERTY SFZ REBORN
+LIBERTY LIBRARY STUDIO — CRÉER UNE BANQUE POUR LIBERTY SFZ REBORN
 
-Sur ton Mac Apple Silicon (macOS 15 ou ultérieur), décompresse le ZIP de Liberty Library Studio dans le Finder. Glisse Liberty Library Studio dans Applications, puis double-clique sur l’application.
+Sur ton Mac Apple Silicon (macOS 15 ou ultérieur), décompresse le ZIP de Liberty Library Studio et glisse l’application dans Applications.
 
-1. Retrouver ta clé
+1. Identité éditeur
+Si tu as déjà ta clé, « Éditeur reconnu sur ce Mac » s’affiche. Réutilise son mot de passe. Ne recrée pas une clé si tu as déjà des banques reconnues par ton lecteur. Garde une sauvegarde privée de tes clés.
 
-Si tu as déjà créé ta clé avec l’ancien kit, la rubrique « Identité éditeur » affiche « Éditeur reconnu sur ce Mac ». Garde le mot de passe que tu avais choisi. Si c’est ta première utilisation et que tu vois « Créer ma clé… », clique dessus et choisis ton mot de passe. Conserve une sauvegarde privée de tes clés et de ce mot de passe.
+2. Choisir les instruments
+Dépose le dossier contenant les SFZ et leurs échantillons, ou clique sur « Choisir un dossier… ». Coche les instruments à commercialiser. Renseigne « Nom de la librairie » et « Version » (1.0.0 pour une première version). Pour une mise à jour, conserve l’identifiant permanent et les chemins relatifs des instruments.
 
-2. Créer ton premier installateur Mac
+3. Configuration initiale
+Clique sur la roue dentée, puis « Réglages de livraison… ». Les réglages non secrets restent mémorisés.
+• macOS : importe dans le Trousseau le certificat Developer ID Installer avec sa clé privée et indique le nom exact du certificat. Renseigne le nom de ton profil notarytool existant, ou ouvre « Créer un profil avec une clé API Apple… » pour enregistrer un profil avec ta clé .p8, Key ID et Issuer ID. Les clés API ne sont pas copiées par l’application. Les secrets du Release Center GitHub ne sont pas accessibles sur ton Mac : configure tes propres identifiants locaux une fois.
+• Windows : installe Wine compatible Apple Silicon (Rosetta si nécessaire), puis Inno Setup 6.3 ou ultérieur dans Wine. Dans les réglages, sélectionne l’exécutable Wine et le fichier ISCC.exe installé dans le même préfixe. Si tu utilises un préfixe personnalisé, sélectionne son dossier. Ce moteur crée le même installateur que le kit Windows existant, sans avoir à utiliser un PC. L’EXE n’est pas signé Authenticode.
+• Le PKG de test ne nécessite ni profil Apple ni Wine : roue dentée, « Créer un PKG de test (non notarisé)… ». Ne le distribue pas comme installateur notarisé.
 
-• Fais glisser dans la fenêtre le dossier qui contient tes fichiers SFZ, leurs échantillons et leurs éventuels sous-dossiers de mapping. Tu peux aussi cliquer sur « Choisir un dossier… ». Conserve l’organisation des fichiers dont tes SFZ ont besoin pour jouer.
-• Les instruments trouvés sont cochés. Décoche ceux que tu souhaites écarter. Dans « Nom de la librairie », écris le nom que verront tes clients, par exemple « Piano de feutre ». Pour la première édition, tu peux conserver la version 1.0.0.
-• Clique sur « Créer l’installateur… », choisis un dossier de livraison distinct de ton dossier de sons et saisis le mot de passe de ta clé.
-• Quand « Installateur créé » s’affiche, clique sur « Afficher le PKG » pour retrouver le fichier .pkg à livrer aux clients Mac. « Installer sur ce Mac… » ouvre l’installateur pour l’essayer.
-
-3. Retrouver ta banque dans Liberty SFZ Reborn
-
-Depuis la version 0.9.1, le lecteur reconnaît la signature de Liberty Music Software. Si tu utilisais la version 0.9.0, quitte le lecteur et ta station audio, puis installe la mise à jour 0.9.2. Elle retrouve les banques déjà installées avec cette signature. Rouvre Liberty SFZ Reborn, va dans « Bibliothèque », clique sur « Toutes les catégories » et choisis le nom que tu as donné à ta librairie. Les instruments SFZ apparaissent dans la liste.
-
-Sur ton Mac éditeur, garde ta paire de clés d’origine pour que tes futures librairies soient reconnues par ce même lecteur.
-
-4. Livrer aussi une version Windows
-
-Après la création du PKG, clique sur « Dossier pour Windows ». Copie le dossier sélectionné dans le Finder sur un PC Windows x64 équipé de Python 3 et d’Inno Setup 6.3 ou ultérieur. Décompresse sur le PC le kit éditeur Windows, puis dépose le dossier copié sur Liberty-Publisher-Windows.cmd. Le dossier Installateurs créé à côté de tes données contient l’EXE. S’il contient également des volumes .bin, livre-les avec l’EXE dans le même ZIP.
+4. Créer la livraison
+Choisis « Créer l’installateur macOS », « Créer l’installateur Windows » ou « Créer le pack commercial complet ». Choisis le dossier de livraison, puis saisis le mot de passe de ta clé éditeur.
+L’installateur Mac commercial n’est livré qu’après signature Developer ID Installer, acceptation Apple, stapler et Gatekeeper. Les banques ne sont pas téléversées dans GitHub.
+Le mode Windows produit un EXE et, pour les banques volumineuses, ses fichiers .bin. Ne sépare pas ces fichiers.
+Le pack commercial produit un ZIP contenant le PKG, l’EXE et ses éventuels volumes, et INSTALLATION.txt. Le reçu Apple est conservé séparément dans le dossier de livraison. Seul le ZIP client est à joindre à Shopify. Aucun fichier de clé privée, dossier auteur ou banque non préparée n’est dans ce ZIP.
+En cas de problème, un message explique le blocage et aucun dossier commercial définitif n’est créé.
 
 5. Chez le client
-
-Le client installe ton lecteur compatible une seule fois. À chaque achat, il reçoit l’installateur de la librairie pour son système, installe la librairie puis clique sur « Actualiser les librairies » dans la bibliothèque du lecteur. Son nom apparaît dans le filtre de la bibliothèque. Les sons restent disponibles hors ligne.
-
-Pour une mise à jour, conserve « Identifiant de la librairie » et les chemins relatifs des instruments déjà vendus, augmente la version puis crée le nouvel installateur. Le client peut ainsi rouvrir ses presets.
-
-La signature de contenu permet au lecteur de reconnaître tes sons. Pour une diffusion commerciale, la signature des installateurs et leur notarisation sur Mac se préparent séparément.
+Le client installe ton lecteur compatible une seule fois, puis télécharge et extrait le ZIP de la banque. Il ouvre le PKG sur Mac ou l’EXE sur Windows x64 en conservant ses fichiers .bin à côté. Après installation, il ouvre Liberty SFZ Reborn, va dans « Bibliothèque », clique sur « Actualiser les librairies » et choisit le nom de la banque dans « Toutes les catégories ». Les sons restent disponibles hors ligne.

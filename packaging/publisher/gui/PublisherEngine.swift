@@ -42,7 +42,7 @@ enum PublisherEngine {
 
     static func build(source: URL, entries: [String], name: String, id: String, version: String,
                       destination: URL, password: String, keys: PublisherKeys, inspector: URL? = nil,
-                      progress: (String) -> Void) throws -> (installer: URL, pack: URL) {
+                      makeMacPackage: Bool = true, progress: (String) -> Void) throws -> (installer: URL?, pack: URL) {
         try validate(name: name, id: id, version: version)
         guard !entries.isEmpty, Set(entries).count == entries.count else {
             throw Failure("Sélectionne au moins un instrument SFZ et vérifie que chaque entrée est unique.")
@@ -98,16 +98,18 @@ enum PublisherEngine {
         // The installer runs as root. Its payload must remain readable by the musician.
         try normalisePayloadPermissions(pack)
 
-        progress("Création de l’installateur Mac…")
         let pkgName = "Liberty-SFZ-Reborn-\(id)-\(version)-macOS.pkg"
         let stagedPkg = staging.appendingPathComponent(pkgName)
-        let pkg = try PublisherProcess.run(URL(fileURLWithPath: "/usr/bin/pkgbuild"), [
+        if makeMacPackage {
+            progress("Création de l’installateur Mac…")
+            let pkg = try PublisherProcess.run(URL(fileURLWithPath: "/usr/bin/pkgbuild"), [
             "--root", pack.path, "--install-location", "/Library/Application Support/Liberty Music Software/Liberty SFZ Reborn/Libraries/" + id,
             "--identifier", "com.libertymusicsoftware.sfzreborn.library." + id, "--version", version,
             "--ownership", "recommended", stagedPkg.path
         ])
         guard pkg.status == 0, fm.isReadableFile(atPath: stagedPkg.path) else {
             throw Failure("macOS n’a pas pu créer l’installateur.\n" + pkg.output.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
         }
         // Both paths share the chosen volume. Refuse concurrent releases with the same ID/version.
         if renamex_np(staging.path, release.path, UInt32(RENAME_EXCL)) != 0 {
@@ -119,7 +121,7 @@ enum PublisherEngine {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
             }
         }
-        return (release.appendingPathComponent(pkgName), release.appendingPathComponent(id, isDirectory: true))
+        return (makeMacPackage ? release.appendingPathComponent(pkgName) : nil, release.appendingPathComponent(id, isDirectory: true))
     }
 
     private static func existingRelease(_ url: URL) -> Failure {
