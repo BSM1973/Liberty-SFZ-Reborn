@@ -40,7 +40,9 @@ enum PublisherProcess {
         var tail = Data()
         let limit = max(16_384, outputLimit)
         do {
-            while let chunk = try output.fileHandleForReading.read(upToCount: limit), !chunk.isEmpty {
+            while true {
+                let chunk = output.fileHandleForReading.availableData
+                if chunk.isEmpty { break }
                 onOutput?(String(decoding: chunk, as: UTF8.self))
                 tail.append(chunk)
                 if tail.count > limit { tail.removeFirst(tail.count - limit) }
