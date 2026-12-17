@@ -8,7 +8,8 @@ enum PublisherProcess {
         let output: String
     }
 
-    static func run(_ executable: URL, _ arguments: [String], input: Data? = nil, environment: [String: String]? = nil) throws -> Result {
+    static func run(_ executable: URL, _ arguments: [String], input: Data? = nil, environment: [String: String]? = nil,
+                    outputLimit: Int = 16_384, onOutput: ((String) -> Void)? = nil) throws -> Result {
         let command = Process()
         command.executableURL = executable
         command.arguments = arguments
@@ -37,9 +38,10 @@ enum PublisherProcess {
         try output.fileHandleForWriting.close()
 
         var tail = Data()
-        let limit = 16_384
+        let limit = max(16_384, outputLimit)
         do {
             while let chunk = try output.fileHandleForReading.read(upToCount: limit), !chunk.isEmpty {
+                onOutput?(String(decoding: chunk, as: UTF8.self))
                 tail.append(chunk)
                 if tail.count > limit { tail.removeFirst(tail.count - limit) }
             }

@@ -15,32 +15,6 @@ enum PublisherDeliveryMode: String, CaseIterable {
     var needsWindows: Bool { self == .windows || self == .commercial }
 }
 
-struct PublisherDeliveryConfiguration {
-    var installerIdentity = ""
-    var notaryProfile = ""
-    var wine = ""
-    var iscc = ""
-    var winePrefix = ""
-
-    func validate(_ mode: PublisherDeliveryMode) throws {
-        if mode.needsMac {
-            guard installerIdentity.hasPrefix("Developer ID Installer:"), !notaryProfile.isEmpty else {
-                throw PublisherEngine.Failure("Dans Réglages de livraison, indique ton certificat Developer ID Installer et le profil Apple du Trousseau.")
-            }
-        }
-        if mode.needsWindows {
-            guard !wine.isEmpty, wine.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: wine),
-                  !iscc.isEmpty, iscc.hasPrefix("/"), FileManager.default.isReadableFile(atPath: iscc),
-                  URL(fileURLWithPath: iscc).lastPathComponent.lowercased() == "iscc.exe" else {
-                throw PublisherEngine.Failure("Dans Réglages de livraison, sélectionne Wine pour macOS et ISCC.exe (Inno Setup 6.3 ou ultérieur dans Wine).")
-            }
-            guard winePrefix.isEmpty || (winePrefix.hasPrefix("/") && FileManager.default.fileExists(atPath: winePrefix)) else {
-                throw PublisherEngine.Failure("Le préfixe Wine sélectionné est introuvable.")
-            }
-        }
-    }
-}
-
 struct PublisherDeliveryOutput {
     var installer: URL?
     var pack: URL?
@@ -55,9 +29,8 @@ enum PublisherCommercial {
 
     static func build(source: URL, entries: [String], name: String, id: String, version: String,
                       destination: URL, password: String, keys: PublisherKeys, inspector: URL?,
-                      mode: PublisherDeliveryMode, configuration: PublisherDeliveryConfiguration,
-                      progress: (String) -> Void) throws -> PublisherDeliveryOutput {
-        try configuration.validate(mode)
+                      mode: PublisherDeliveryMode,
+                      progress: @escaping (String) -> Void) throws -> PublisherDeliveryOutput {
         if mode == .test {
             let result = try PublisherEngine.build(source: source, entries: entries, name: name, id: id,
                 version: version, destination: destination, password: password, keys: keys, inspector: inspector, progress: progress)
@@ -77,40 +50,20 @@ enum PublisherCommercial {
         let temp = output.appendingPathComponent(".liberty-commercial-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? fm.removeItem(at: temp) }
+        let remote = try PublisherRemote(progress: progress)
+        try remote.authenticate()
         let signed = try PublisherEngine.build(source: source, entries: entries, name: name, id: id,
             version: version, destination: temp, password: password, keys: keys, inspector: inspector,
-            makeMacPackage: mode.needsMac, progress: progress)
+            makeMacPackage: false, progress: progress)
         let staging = temp.appendingPathComponent("Delivery", isDirectory: true)
         let client = staging.appendingPathComponent("Client", isDirectory: true)
         try fm.createDirectory(at: client, withIntermediateDirectories: true)
         let base = "Liberty-SFZ-Reborn-\(id)-\(version)"
-        var macRelative: String?
-        var winRelative: String?
+        let result = try remote.deliver(pack: signed.pack, mode: mode, id: id, version: version,
+            directory: temp, client: client, receipt: staging.appendingPathComponent("Apple-notarization.json"))
+        let macRelative = result.mac.map { "Client/macOS/" + $0.lastPathComponent }
+        let winRelative = result.windows.map { "Client/Windows/" + $0.lastPathComponent }
         var zipRelative: String?
-        if mode.needsWindows {
-            progress("Création de l’installateur Windows x64…")
-            let directory = client.appendingPathComponent("Windows", isDirectory: true)
-            try fm.createDirectory(at: directory, withIntermediateDirectories: false)
-            let executable = try buildWindows(pack: signed.pack, directory: directory, name: name, id: id,
-                                               version: version, configuration: configuration)
-            winRelative = "Client/Windows/" + executable.lastPathComponent
-        }
-        if mode.needsMac {
-            progress("Liberty Release Center : signature et notarisation Apple…")
-            guard let unsigned = signed.installer else { throw PublisherEngine.Failure("Le PKG source est absent.") }
-            let directory = client.appendingPathComponent("macOS", isDirectory: true)
-            try fm.createDirectory(at: directory, withIntermediateDirectories: false)
-            let filename = base + "-macOS-SIGNED-NOTARIZED.pkg"
-            let pkg = directory.appendingPathComponent(filename)
-            let receipt = staging.appendingPathComponent("Apple-notarization.json")
-            let helper = try resource("notarize-library-local.sh")
-            _ = try run(URL(fileURLWithPath: "/bin/bash"), [helper.path, unsigned.path, pkg.path, receipt.path,
-                configuration.installerIdentity, configuration.notaryProfile], failure: "Liberty Release Center : notarisation non validée.")
-            guard fm.isReadableFile(atPath: pkg.path), fm.isReadableFile(atPath: receipt.path) else {
-                throw PublisherEngine.Failure("Le PKG notarisé ou le reçu Apple est absent.")
-            }
-            macRelative = "Client/macOS/" + filename
-        }
         let guide = """
         LIBERTY MUSIC SOFTWARE
         \(name) — version \(version)
@@ -142,58 +95,9 @@ enum PublisherCommercial {
             commercialZip: zipRelative.map { final.appendingPathComponent($0) }, folder: final, notarized: mode.needsMac)
     }
 
-    private static func resource(_ name: String) throws -> URL {
-        guard let url = Bundle.main.url(forResource: name, withExtension: nil), fm.isReadableFile(atPath: url.path) else {
-            throw PublisherEngine.Failure("Le module \(name) est absent. Réinstalle Liberty Library Studio.")
-        }
-        return url
-    }
-
-    @discardableResult private static func run(_ tool: URL, _ args: [String], environment: [String: String]? = nil,
-                                                failure: String) throws -> String {
-        let result = try PublisherProcess.run(tool, args, environment: environment)
-        guard result.status == 0 else {
-            throw PublisherEngine.Failure(failure + "\n" + result.output.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
+    @discardableResult private static func run(_ tool: URL, _ args: [String], failure: String) throws -> String {
+        let result = try PublisherProcess.run(tool, args)
+        guard result.status == 0 else { throw PublisherEngine.Failure(failure) }
         return result.output
-    }
-
-    private static func buildWindows(pack: URL, directory: URL, name: String, id: String, version: String,
-                                     configuration: PublisherDeliveryConfiguration) throws -> URL {
-        let wine = URL(fileURLWithPath: configuration.wine)
-        var env = ProcessInfo.processInfo.environment
-        if !configuration.winePrefix.isEmpty { env["WINEPREFIX"] = configuration.winePrefix }
-        env["WINEDEBUG"] = "-all"
-        func windowsPath(_ url: URL) throws -> String {
-            let result = try run(wine, ["winepath.exe", "-w", url.path], environment: env,
-                                 failure: "Wine ne peut pas convertir le chemin : " + url.lastPathComponent)
-            guard let value = result.split(whereSeparator: { $0.isNewline }).last(where: {
-                $0.range(of: #"^[A-Za-z]:\\.*"#, options: .regularExpression) != nil
-            }) else { throw PublisherEngine.Failure("Wine n’a pas donné de chemin Windows valide.") }
-            return String(value)
-        }
-        let script = try resource("library-windows.iss")
-        let compiler = try windowsPath(URL(fileURLWithPath: configuration.iscc))
-        let source = try windowsPath(pack), output = try windowsPath(directory), iss = try windowsPath(script)
-        var total: Int64 = 0
-        guard let enumerator = fm.enumerator(at: pack, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else {
-            throw PublisherEngine.Failure("Le dossier signé est inaccessible.")
-        }
-        for case let file as URL in enumerator {
-            let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            if info.isRegularFile == true { total += Int64(info.fileSize ?? 0) }
-        }
-        var arguments = [compiler, "/DPackSource=" + source, "/DPackId=" + id, "/DPackVersion=" + version,
-                         "/DPackName=" + name.replacingOccurrences(of: "{", with: "{{"), "/O" + output]
-        if total > 1_500_000_000 { arguments.append("/DSplitPayload") }
-        arguments.append(iss)
-        _ = try run(wine, arguments, environment: env,
-                    failure: "Inno Setup n’a pas créé l’installateur Windows. Vérifie Wine et ISCC.exe (6.3 ou ultérieur).")
-        let executable = directory.appendingPathComponent("Liberty-SFZ-Reborn-\(id)-\(version)-Windows-Setup.exe")
-        guard fm.isReadableFile(atPath: executable.path) else { throw PublisherEngine.Failure("L’EXE Windows attendu est absent.") }
-        let file = try FileHandle(forReadingFrom: executable)
-        defer { try? file.close() }
-        guard try file.read(upToCount: 2) == Data([77, 90]) else { throw PublisherEngine.Failure("Le fichier Windows n’est pas un EXE valide.") }
-        return executable
     }
 }

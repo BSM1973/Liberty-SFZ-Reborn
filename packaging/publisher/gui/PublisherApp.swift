@@ -36,18 +36,6 @@ private struct PublisherView: View {
     @State private var passwordAction: PasswordAction?
     @State private var advanced = false
     @State private var targeted = false
-    @State private var showDeliverySettings = false
-    @AppStorage("delivery.installerIdentity") private var installerIdentity = ""
-    @AppStorage("delivery.notaryProfile") private var notaryProfile = ""
-    @AppStorage("delivery.wine") private var wine = ""
-    @AppStorage("delivery.iscc") private var iscc = ""
-    @AppStorage("delivery.winePrefix") private var winePrefix = ""
-
-    private var configuration: PublisherDeliveryConfiguration {
-        PublisherDeliveryConfiguration(installerIdentity: installerIdentity, notaryProfile: notaryProfile,
-                                       wine: wine, iscc: iscc, winePrefix: winePrefix)
-    }
-
     private let cyan = Color(red: 0.13, green: 0.72, blue: 0.79)
 
     var body: some View {
@@ -99,11 +87,10 @@ private struct PublisherView: View {
                 passwordAction = nil
                 switch action {
                 case .createIdentity: model.createKeys(password: password)
-                case .publish(let destination, let mode): model.build(to: destination, password: password, mode: mode, configuration: configuration)
+                case .publish(let destination, let mode): model.build(to: destination, password: password, mode: mode)
                 }
             })
         }
-        .sheet(isPresented: $showDeliverySettings) { PublisherDeliverySettings() }
         .alert("Liberty Library Studio", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } }
@@ -298,6 +285,9 @@ private struct PublisherView: View {
                     ProgressView().controlSize(.small)
                     Text(model.status.isEmpty ? "Préparation…" : model.status)
                         .font(.callout).lineLimit(2)
+                    if model.status.hasPrefix("GitHub : code") {
+                        Link("Ouvrir GitHub", destination: URL(string: "https://github.com/login/device")!)
+                    }
                 } else if model.deliveryFolderURL != nil {
                     Label(model.commercialZipURL != nil ? "Pack commercial prêt" :
                             (model.notarized ? "PKG signé et notarisé" :
@@ -320,7 +310,7 @@ private struct PublisherView: View {
                         Button("Livraison") { NSWorkspace.shared.open(folder) }.buttonStyle(.link)
                     }
                 } else {
-                    Text(model.status.isEmpty ? "Sélectionne les instruments à livrer." : model.status)
+                    Text(model.status.isEmpty ? "Livraison automatique via Liberty Release Center · connexion GitHub la première fois." : model.status)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer(minLength: 0)
@@ -337,13 +327,11 @@ private struct PublisherView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!model.canBuild)
                 Menu {
-                    Button("Réglages de livraison…") { showDeliverySettings = true }
-                    Divider()
                     Button("Créer un PKG de test (non notarisé)…") { chooseDestination(.test) }
                         .disabled(!model.canBuild)
-                } label: { Image(systemName: "gearshape") }
+                } label: { Image(systemName: "ellipsis.circle") }
                 .fixedSize()
-                .accessibilityLabel("Réglages de livraison")
+                .accessibilityLabel("Autres options de livraison")
                 .disabled(model.busy)
             }
             .controlSize(.regular)
@@ -364,11 +352,9 @@ private struct PublisherView: View {
     }
 
     private func chooseDestination(_ mode: PublisherDeliveryMode) {
-        do { try configuration.validate(mode) }
-        catch { showDeliverySettings = true; return }
         let panel = NSOpenPanel()
         panel.title = mode.title
-        panel.message = "Choisis le dossier qui recevra la livraison."
+        panel.message = mode == .test ? "Choisis le dossier qui recevra la livraison." : "Choisis le dossier de livraison. Les sons seront transférés chiffrés au Release Center pour fabriquer les installateurs."
         panel.prompt = "Utiliser ce dossier"
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -447,121 +433,3 @@ private struct PasswordSheet: View {
     }
 }
 
-private struct PublisherDeliverySettings: View {
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage("delivery.installerIdentity") private var installerIdentity = ""
-    @AppStorage("delivery.notaryProfile") private var profile = ""
-    @AppStorage("delivery.wine") private var wine = ""
-    @AppStorage("delivery.iscc") private var iscc = ""
-    @AppStorage("delivery.winePrefix") private var winePrefix = ""
-    @State private var keyPath = ""
-    @State private var keyID = ""
-    @State private var issuer = ""
-    @State private var registerProfile = false
-    @State private var busy = false
-    @State private var feedback = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Réglages de livraison").font(.title2.weight(.semibold))
-            Text("Configuration initiale, à conserver pour les prochaines banques.")
-                .font(.callout).foregroundStyle(.secondary)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    GroupBox("macOS · Liberty Release Center") {
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text("Certificat Developer ID Installer").font(.caption)
-                            TextField("Developer ID Installer: Nom (TEAMID)", text: $installerIdentity)
-                            Button("Ouvrir Trousseaux d’accès") {
-                                NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/Applications/Keychain Access.app"))
-                            }.buttonStyle(.link)
-                            Text("Nom du profil Apple dans le Trousseau").font(.caption)
-                            TextField("Liberty-Release-Center", text: $profile)
-                            DisclosureGroup("Créer un profil avec une clé API Apple…", isExpanded: $registerProfile) {
-                                VStack(alignment: .leading, spacing: 7) {
-                                    pathRow("Clé API .p8", value: $keyPath, directories: false)
-                                    TextField("Identifiant de la clé (Key ID)", text: $keyID)
-                                    TextField("Identifiant de l’émetteur (Issuer ID)", text: $issuer)
-                                    Button("Enregistrer dans le Trousseau", action: storeProfile)
-                                        .disabled(busy || profile.isEmpty || keyPath.isEmpty || keyID.isEmpty || issuer.isEmpty)
-                                    if busy { ProgressView().controlSize(.small) }
-                                    if !feedback.isEmpty { Text(feedback).font(.caption).textSelection(.enabled) }
-                                }.padding(.top, 5)
-                            }
-                            Text("Importe le certificat avec sa clé privée dans le Trousseau. Les secrets GitHub du Release Center ne sont pas copiés sur le Mac. La banque est envoyée uniquement au service Apple pour validation.")
-                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }.padding(6)
-                    }
-                    GroupBox("Windows x64 · Inno Setup sur Mac") {
-                        VStack(alignment: .leading, spacing: 7) {
-                            pathRow("Exécutable Wine", value: $wine, directories: false)
-                            pathRow("Compilateur ISCC.exe", value: $iscc, directories: false)
-                            pathRow("Préfixe Wine (facultatif)", value: $winePrefix, directories: true)
-                            Text("Installe Wine compatible Apple Silicon et Inno Setup 6.3 ou ultérieur dans ce même préfixe. Si Wine utilise Rosetta, installe-la également. Aucun PC n’est nécessaire après cette configuration.")
-                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            HStack {
-                                Link("Wine", destination: URL(string: "https://www.winehq.org/")!)
-                                Link("Inno Setup", destination: URL(string: "https://jrsoftware.org/isdl.php")!)
-                            }.font(.caption)
-                        }.padding(6)
-                    }
-                }.disabled(busy)
-            }
-            HStack {
-                Spacer()
-                Button("Fermer") { dismiss() }.keyboardShortcut(.defaultAction).disabled(busy)
-            }
-        }
-        .padding(22)
-        .frame(width: 580, height: 620)
-        .interactiveDismissDisabled(busy)
-        .onAppear {
-            if profile.isEmpty { profile = "Liberty-Release-Center" }
-            if wine.isEmpty {
-                wine = ["/opt/homebrew/bin/wine", "/usr/local/bin/wine", "/Applications/Wine Stable.app/Contents/Resources/wine/bin/wine"]
-                    .first(where: FileManager.default.isExecutableFile(atPath:)) ?? ""
-            }
-            if iscc.isEmpty {
-                let root = winePrefix.isEmpty ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".wine").path : winePrefix
-                let candidates = [root + "/drive_c/Program Files (x86)/Inno Setup 6/ISCC.exe",
-                                  root + "/drive_c/Program Files/Inno Setup 6/ISCC.exe"]
-                iscc = candidates.first(where: FileManager.default.isReadableFile(atPath:)) ?? ""
-            }
-        }
-    }
-
-    private func pathRow(_ title: String, value: Binding<String>, directories: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption)
-            HStack {
-                TextField("Chemin sur ce Mac", text: value)
-                Button("Choisir…") {
-                    let panel = NSOpenPanel()
-                    panel.canChooseFiles = !directories
-                    panel.canChooseDirectories = directories
-                    panel.allowsMultipleSelection = false
-                    if panel.runModal() == .OK, let url = panel.url { value.wrappedValue = url.path }
-                }
-            }
-        }
-    }
-
-    private func storeProfile() {
-        busy = true
-        feedback = "Validation auprès d’Apple…"
-        let args = ["notarytool", "store-credentials", profile, "--key", keyPath, "--key-id", keyID, "--issuer", issuer]
-        Task {
-            let result = await Task.detached(priority: .userInitiated) {
-                try PublisherProcess.run(URL(fileURLWithPath: "/usr/bin/xcrun"), args)
-            }.result
-            busy = false
-            switch result {
-            case .success(let value) where value.status == 0:
-                feedback = "Profil Apple enregistré dans le Trousseau."
-                keyPath = ""; keyID = ""; issuer = ""
-            case .success(let value): feedback = "Profil non enregistré : " + value.output
-            case .failure(let error): feedback = error.localizedDescription
-            }
-        }
-    }
-}

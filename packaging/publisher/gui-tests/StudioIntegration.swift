@@ -110,12 +110,6 @@ struct StudioIntegration {
         try check(model.identifier == "piano-feutre", "Le nom commercial doit donner un identifiant utilisable.")
         model.toggle("Essai.sfz")
         try check(model.selected == [entry] && model.canBuild, "La sélection affichée doit permettre de créer uniquement la banque choisie.")
-        model.build(to: destination, password: "essai éditeur", mode: .commercial)
-        try await waitUntilIdle(model)
-        try check(model.errorMessage != nil && model.commercialZipURL == nil,
-                  "La livraison commerciale ne doit pas démarrer sans configuration Apple et Windows.")
-        try check(try manager.contentsOfDirectory(atPath: destination.path).isEmpty,
-                  "Une livraison non configurée ne doit rien créer.")
         let payloadOutput = folder.appendingPathComponent("Payload seul")
         try manager.createDirectory(at: payloadOutput, withIntermediateDirectories: false)
         let payload = try PublisherEngine.build(source: source, entries: [entry], name: model.title,
@@ -123,9 +117,10 @@ struct StudioIntegration {
             keys: keys, inspector: inspector, makeMacPackage: false, progress: { _ in })
         try check(payload.installer == nil && manager.fileExists(atPath: payload.pack.appendingPathComponent("manifest.sig").path),
                   "La génération Windows doit signer les données sans créer de PKG inutile.")
-        try check(manager.fileExists(atPath: app.appendingPathComponent("Contents/Resources/library-windows.iss").path)
-                    && manager.fileExists(atPath: app.appendingPathComponent("Contents/Resources/notarize-library-local.sh").path),
-                  "Le bundle doit contenir les deux modules de livraison.")
+        for tool in ["gh", "age", "age-keygen"] {
+            try check(manager.isExecutableFile(atPath: app.appendingPathComponent("Contents/Helpers/" + tool).path),
+                      "Le bundle doit contenir les outils intégrés du Release Center.")
+        }
         model.build(to: destination, password: "mot de passe incorrect")
         try await waitUntilIdle(model)
         try check(model.errorMessage?.localizedCaseInsensitiveContains("mot de passe") == true && model.installerURL == nil,

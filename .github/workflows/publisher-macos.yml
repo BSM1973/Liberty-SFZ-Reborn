@@ -7,7 +7,7 @@ on:
     paths:
       - '.github/workflows/publisher-macos.yml'
       - 'packaging/publisher/build-studio.sh'
-      - 'packaging/publisher/notarize-library-local.sh'
+      - 'packaging/publisher/licenses/**'
       - 'packaging/library-windows.iss'
       - 'packaging/publisher/Studio-Info.plist'
       - 'packaging/publisher/branding/**'

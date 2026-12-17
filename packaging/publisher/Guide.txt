@@ -1,25 +1,11 @@
-LIBERTY LIBRARY STUDIO — CRÉER UNE BANQUE POUR LIBERTY SFZ REBORN
+LIBERTY LIBRARY STUDIO — LIVRAISON COMMERCIALE AUTOMATIQUE
 
-Sur ton Mac Apple Silicon (macOS 15 ou ultérieur), décompresse le ZIP de Liberty Library Studio et glisse l’application dans Applications.
-
-1. Identité éditeur
-Si tu as déjà ta clé, « Éditeur reconnu sur ce Mac » s’affiche. Réutilise son mot de passe. Ne recrée pas une clé si tu as déjà des banques reconnues par ton lecteur. Garde une sauvegarde privée de tes clés.
-
-2. Choisir les instruments
-Dépose le dossier contenant les SFZ et leurs échantillons, ou clique sur « Choisir un dossier… ». Coche les instruments à commercialiser. Renseigne « Nom de la librairie » et « Version » (1.0.0 pour une première version). Pour une mise à jour, conserve l’identifiant permanent et les chemins relatifs des instruments.
-
-3. Configuration initiale
-Clique sur la roue dentée, puis « Réglages de livraison… ». Les réglages non secrets restent mémorisés.
-• macOS : importe dans le Trousseau le certificat Developer ID Installer avec sa clé privée et indique le nom exact du certificat. Renseigne le nom de ton profil notarytool existant, ou ouvre « Créer un profil avec une clé API Apple… » pour enregistrer un profil avec ta clé .p8, Key ID et Issuer ID. Les clés API ne sont pas copiées par l’application. Les secrets du Release Center GitHub ne sont pas accessibles sur ton Mac : configure tes propres identifiants locaux une fois.
-• Windows : installe Wine compatible Apple Silicon (Rosetta si nécessaire), puis Inno Setup 6.3 ou ultérieur dans Wine. Dans les réglages, sélectionne l’exécutable Wine et le fichier ISCC.exe installé dans le même préfixe. Si tu utilises un préfixe personnalisé, sélectionne son dossier. Ce moteur crée le même installateur que le kit Windows existant, sans avoir à utiliser un PC. L’EXE n’est pas signé Authenticode.
-• Le PKG de test ne nécessite ni profil Apple ni Wine : roue dentée, « Créer un PKG de test (non notarisé)… ». Ne le distribue pas comme installateur notarisé.
-
-4. Créer la livraison
-Choisis « Créer l’installateur macOS », « Créer l’installateur Windows » ou « Créer le pack commercial complet ». Choisis le dossier de livraison, puis saisis le mot de passe de ta clé éditeur.
-L’installateur Mac commercial n’est livré qu’après signature Developer ID Installer, acceptation Apple, stapler et Gatekeeper. Les banques ne sont pas téléversées dans GitHub.
-Le mode Windows produit un EXE et, pour les banques volumineuses, ses fichiers .bin. Ne sépare pas ces fichiers.
-Le pack commercial produit un ZIP contenant le PKG, l’EXE et ses éventuels volumes, et INSTALLATION.txt. Le reçu Apple est conservé séparément dans le dossier de livraison. Seul le ZIP client est à joindre à Shopify. Aucun fichier de clé privée, dossier auteur ou banque non préparée n’est dans ce ZIP.
-En cas de problème, un message explique le blocage et aucun dossier commercial définitif n’est créé.
-
-5. Chez le client
-Le client installe ton lecteur compatible une seule fois, puis télécharge et extrait le ZIP de la banque. Il ouvre le PKG sur Mac ou l’EXE sur Windows x64 en conservant ses fichiers .bin à côté. Après installation, il ouvre Liberty SFZ Reborn, va dans « Bibliothèque », clique sur « Actualiser les librairies » et choisit le nom de la banque dans « Toutes les catégories ». Les sons restent disponibles hors ligne.
+1. Décompresse l’application dans Applications sur ton Mac Apple Silicon (macOS 15 ou ultérieur).
+2. Dépose le dossier contenant tes SFZ et leurs échantillons. Coche les instruments, donne un nom et une version. Garde l’identifiant permanent lors des mises à jour.
+3. Clique sur « Créer le pack commercial complet », choisis un dossier de livraison hors des sources et saisis le mot de passe de ta clé éditeur existante.
+4. La première fois uniquement, autorise la connexion officielle GitHub CLI dans le navigateur avec le compte BSM1973. Le code est affiché et copié. Retourne dans Studio ; la création continue toute seule.
+5. Studio chiffre les données préparées et les transfère au Liberty Release Center. Le runner vérifie la signature de Liberty, crée le PKG, le signe et le notarise avec les identifiants Apple existants, et fabrique l’EXE Windows x64 via Inno Setup. Les résultats sont retournés chiffrés. Aucun échantillon ou installateur n’est publié en clair dans GitHub. N’utilise pas le bouton Publier du brouillon technique.
+6. Clique sur « Afficher le ZIP ». Le pack client contient les deux installateurs et la notice. Joins-le à la fiche de la banque dans Shopify. Le reçu Apple est à part. La clé privée éditeur reste sur ton Mac.
+Une connexion Internet est nécessaire. Le temps de livraison dépend du volume de sons et des délais Apple. Ne ferme pas Studio pendant le transfert. Aucun Wine, Inno Setup local, certificat Apple à importer ni Terminal n’est nécessaire. L’EXE Windows n’est pas signé Authenticode.
+Pour un test sans Internet, choisis « Créer un PKG de test (non notarisé) » dans le menu des autres options. Ce PKG est destiné uniquement aux essais. Pour la livraison commerciale, garde la clé éditeur officielle reconnue par le lecteur.
+Chez le client : décompresser le ZIP, quitter le logiciel de MAO, lancer l’installateur approprié (conserver les éventuels .bin à côté de l’EXE), rouvrir SFZ Reborn et actualiser la bibliothèque.

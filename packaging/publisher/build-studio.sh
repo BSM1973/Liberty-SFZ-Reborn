@@ -15,10 +15,27 @@ mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Helpers"
 
 install -m 755 "$inspector" "$contents/Helpers/RebornInspectFactory"
 cp "$here/Studio-Info.plist" "$contents/Info.plist"
-# Shared local Apple workflow, vendored from Liberty Release Center 590f09f.
-cp "$here/notarize-library-local.sh" "$contents/Resources/notarize-library-local.sh"
-cp "$here/../library-windows.iss" "$contents/Resources/library-windows.iss"
+
 /usr/bin/plutil -lint "$contents/Info.plist"
+# Bundle verified arm64 binaries so the author installs no developer tools.
+mkdir -p "$stage/tools" "$contents/Resources/Licenses"
+curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' \
+    https://github.com/cli/cli/releases/download/v2.83.0/gh_2.83.0_macOS_arm64.zip -o "$stage/tools/gh.zip"
+echo "fecba907bc361d5e33620dbf1145f11432c39fb2b388a839463cfbb89a84820b  $stage/tools/gh.zip" | shasum -a 256 -c -
+/usr/bin/ditto -x -k "$stage/tools/gh.zip" "$stage/tools/gh"
+install -m 755 "$stage/tools/gh/gh_2.83.0_macOS_arm64/bin/gh" "$contents/Helpers/gh"
+curl --fail --location --silent --show-error --retry 3 --proto '=https' --proto-redir '=https' \
+    https://github.com/FiloSottile/age/releases/download/v1.3.1/age-v1.3.1-darwin-arm64.tar.gz -o "$stage/tools/age.tar.gz"
+echo "01120ea2cbf0463d4c6bd767f99f3271bbed1cdc8a9aa718a76ba1fe4f01998b  $stage/tools/age.tar.gz" | shasum -a 256 -c -
+/usr/bin/tar -xzf "$stage/tools/age.tar.gz" -C "$stage/tools"
+install -m 755 "$stage/tools/age/age" "$contents/Helpers/age"
+install -m 755 "$stage/tools/age/age-keygen" "$contents/Helpers/age-keygen"
+cp "$here/licenses/gh.txt" "$contents/Resources/Licenses/gh.txt"
+cp "$here/licenses/age.txt" "$contents/Resources/Licenses/age.txt"
+for helper in gh age age-keygen; do
+    /usr/bin/lipo -archs "$contents/Helpers/$helper" | grep -qw arm64
+    /usr/bin/codesign --force --sign - --options runtime "$contents/Helpers/$helper"
+done
 xcrun swiftc -swift-version 5 -parse-as-library -O -target arm64-apple-macos15.0 \
     -framework SwiftUI -framework AppKit -framework CryptoKit "$here"/gui/*.swift \
     -o "$contents/MacOS/LibertyLibraryStudio"

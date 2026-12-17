@@ -178,8 +178,7 @@ final class PublisherModel: ObservableObject {
         }
     }
 
-    func build(to destination: URL, password: String, mode: PublisherDeliveryMode = .test,
-               configuration: PublisherDeliveryConfiguration = PublisherDeliveryConfiguration()) {
+    func build(to destination: URL, password: String, mode: PublisherDeliveryMode = .test) {
         guard !busy else { return }
         refreshKeys()
         guard keyStatus == .ready else { errorMessage = "Vérifie ton identité éditeur avant de créer l’installateur."; return }
@@ -188,7 +187,6 @@ final class PublisherModel: ObservableObject {
         guard !entries.isEmpty else { errorMessage = "Sélectionne au moins un instrument SFZ."; return }
         if let problem = validationMessage { errorMessage = problem; return }
         guard !password.isEmpty else { errorMessage = "Saisis le mot de passe de ta clé éditeur."; return }
-        do { try configuration.validate(mode) } catch { errorMessage = error.localizedDescription; return }
         let id = begin("Préparation de la librairie…")
         installerURL = nil
         windowsFolderURL = nil
@@ -201,7 +199,7 @@ final class PublisherModel: ObservableObject {
             let result = await Task.detached(priority: .userInitiated) {
                 try PublisherCommercial.build(source: source, entries: entries, name: name, id: slug,
                     version: releaseVersion, destination: destination, password: password,
-                    keys: keys, inspector: inspector, mode: mode, configuration: configuration) { progress in
+                    keys: keys, inspector: inspector, mode: mode) { progress in
                         Task { @MainActor in
                             if self.activeID == id { self.status = progress }
                         }
