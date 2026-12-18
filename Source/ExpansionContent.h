@@ -1,6 +1,7 @@
 #pragma once
 #include "ExpansionTrust.h"
 #include "LibraryOrder.h"
+#include "LibraryLocation.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include <atomic>
 #include <filesystem>
@@ -149,33 +150,54 @@ public:
         std::map<String, Bank> banks;
         juce::StringArray catalogue;
         std::shared_ptr<VerificationCache> cache;
-        juce::StringArray libraryNames, denied, incomplete;
-        bool readError = false;
+        juce::StringArray libraryNames, denied, incomplete, duplicatePacks;
+        bool readError = false, externalUnavailable = false;
+        File externalFolder;
+        // Only direct, signature-verified pack roots enter this catalogue.
+        bool scanRoot(const File& folder, bool optional) {
+            if (folder == File{}) return true;
+            if (!folder.isDirectory()) return !optional && !folder.exists();
+            const auto root=native(folder);
+            if (!directPath(root)) return false;
+            std::map<String, Pack> found;
+            std::error_code error;
+            std::filesystem::directory_iterator it(root,std::filesystem::directory_options::none,error),end;
+            for (; !error && it!=end; it.increment(error)) {
+                if (!it->is_directory(error)) {
+                    if (error) return false;
+                    continue;
+                }
+                const auto id=utf8(it->path().filename());
+                // A drive can host unrelated folders. Only candidates declaring a pack
+                // are considered; a malformed manifest still produces a warning.
+                if (optional && !std::filesystem::exists(it->path()/"manifest.json",error)) {
+                    if (error) return false;
+                    continue;
+                }
+                try { found.try_emplace(id,it->path()); }
+                catch (const Unauthorised&) { denied.addIfNotAlreadyThere(id); }
+                catch (const std::exception&) { incomplete.addIfNotAlreadyThere(id); }
+            }
+            if (error) return false;
+            for (const auto& pair:found)
+                if (packs.count(pair.first)) duplicatePacks.addIfNotAlreadyThere(pair.first);
+            packs.merge(found); // The standard installation wins duplicate IDs.
+            return true;
+        }
         const Bank& bank(const String& id) const {
             const auto it = banks.find(id);
             if (it == banks.end()) throw std::runtime_error("Expansion instrument is not installed");
             return it->second;
         }
     public:
-        explicit Snapshot(const File& folder, std::shared_ptr<VerificationCache> verification = std::make_shared<VerificationCache>())
-            : cache(std::move(verification)) {
-            const auto root = native(folder);
-            if (!folder.exists()) return;
-            if (!directPath(root)) { readError = true; return; }
-            std::error_code error;
-            std::filesystem::directory_iterator it(root, std::filesystem::directory_options::none,error), end;
-            for (; !error && it != end; it.increment(error)) {
-                if (!it->is_directory(error)) { if (error) readError = true; error.clear(); continue; }
-                const auto id = utf8(it->path().filename());
-                try {
-                    packs.try_emplace(id, it->path());
-                } catch (const Unauthorised&) {
-                    denied.add(id);
-                } catch (const std::exception&) {
-                    incomplete.add(id);
-                }
-            }
-            if (error) readError = true;
+        Snapshot(const File& folder,const File& external)
+            : Snapshot(folder,std::make_shared<VerificationCache>(),external) {}
+        explicit Snapshot(const File& folder, std::shared_ptr<VerificationCache> verification = std::make_shared<VerificationCache>(),
+                          const File& external = {})
+            : cache(std::move(verification)), externalFolder(external) {
+            readError=!scanRoot(folder,false);
+            if (external!=File{} && external!=folder)
+                externalUnavailable=!scanRoot(external,true);
             for (const auto& item : packs) {
                 const auto& pack = item.second;
                 libraryNames.add(pack.name);
@@ -194,6 +216,9 @@ public:
             return pack!=packs.end() && pack->second.manifestDigest==ExpansionTrust::demoDigest;
         }
         bool scanFailed() const { return readError; }
+        bool externalOffline() const { return externalUnavailable; }
+        const File& configuredExternalFolder() const { return externalFolder; }
+        const juce::StringArray& duplicateLibraries() const { return duplicatePacks; }
         const juce::StringArray& ids() const { return catalogue; }
         bool contains(const String& id) const { return banks.count(id) != 0; }
         String label(const String& id) const { return bank(id).entry.fromLastOccurrenceOf("/", false, false).dropLastCharacters(4); }
@@ -261,6 +286,13 @@ public:
        #endif
         return root.getChildFile("Liberty Music Software/Liberty SFZ Reborn/Libraries");
     }
+    static File externalDirectory() { return LibraryLocation::external(); }
+    static bool setExternalDirectory(const File& folder) {
+        const auto internal=rootDirectory();
+        if (folder!=File{} && (!folder.isDirectory() || !directPath(native(folder))
+                || folder==internal || folder.isAChildOf(internal) || internal.isAChildOf(folder))) return false;
+        return LibraryLocation::save(folder);
+    }
 private:
     // Open voices keep streaming previously verified, unchanged files across a catalogue refresh.
     static std::shared_ptr<VerificationCache> sharedVerification() {
@@ -268,7 +300,7 @@ private:
         return cache;
     }
     static std::shared_ptr<const Snapshot> scanInstalled() {
-        auto snapshot = std::make_shared<Snapshot>(rootDirectory(), sharedVerification());
+        auto snapshot = std::make_shared<Snapshot>(rootDirectory(), sharedVerification(), externalDirectory());
         if (!snapshot->scanFailed()) LibraryOrder::rememberInstalled(snapshot->ids());
         return snapshot;
     }

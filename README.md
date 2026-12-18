@@ -1,6 +1,6 @@
 # Liberty SFZ Reborn
 
-Instrument virtuel de Liberty Music Software · version 0.9.3 · JUCE et C++17.
+Instrument virtuel de Liberty Music Software · version 0.9.5 · JUCE et C++17.
 
 ## Édition client
 
@@ -12,7 +12,7 @@ Les installateurs de test se trouvent dans le dernier build vert de **Native ins
 
 ## Installer une librairie achetée
 
-**Mettre le lecteur à jour.** Quitter la station audio et le lecteur autonome, puis installer **Liberty SFZ Reborn 0.9.3**. Le lecteur retrouve les banques déjà installées avec l’identité éditeur de Liberty Music Software. Leurs installateurs et les projets existants restent utilisables.
+**Mettre le lecteur à jour.** Quitter la station audio et le lecteur autonome, puis installer **Liberty SFZ Reborn 0.9.5**. Le lecteur retrouve les banques déjà installées avec l’identité éditeur de Liberty Music Software. Leurs installateurs et les projets existants restent utilisables.
 
 Pour une nouvelle banque, exécuter son installateur Mac ou Windows. Dans **Bibliothèque**, cliquer sur **Actualiser les librairies**. Si plusieurs librairies sont disponibles, ouvrir **Toutes les catégories** et choisir le nom donné à la librairie dans Liberty Library Studio. Ses instruments SFZ apparaissent alors dans la liste et se jouent hors ligne.
 
@@ -23,6 +23,14 @@ Pour essayer, télécharger l’installateur indépendant **Glass Studio 1.0.0**
 Dans la colonne **Bibliothèque**, sélectionne la librairie dans le menu des catégories. **Déplacer…** permet de la monter ou de la descendre dans la liste. Si toutes les catégories sont affichées, le lecteur te propose d’abord de choisir la librairie. L’ordre est mémorisé sur cet ordinateur et les fichiers audio restent à leur emplacement.
 
 **Supprimer…** affiche le nom et le dossier de la librairie. **Mettre à la corbeille** retire les sons installés. **Annuler** ferme la fenêtre. Un projet enregistré qui utilisait la librairie pourra retrouver ses sons après réinstallation avec le même installateur.
+
+## Stockage sur un disque externe
+
+Dans **Bibliothèque**, clique sur **Disque…**, puis sur **Choisir un dossier externe…**. Sélectionne un dossier dédié sur ton disque SSD ou disque dur. Le lecteur mémorise cet emplacement pour le Standalone, AU et VST3 sur cet ordinateur.
+
+Les installateurs continuent d’installer les banques dans le dossier interne standard. Pour libérer de l’espace, quitte la station audio et le Standalone, ouvre le dossier interne avec **Disque… > Ouvrir le dossier interne**, puis copie chaque dossier complet de banque (manifest.json, manifest.sig et Content) dans le dossier externe. Ne renomme pas les identifiants. Si une copie existe aux deux emplacements, le lecteur utilise d’abord la copie interne. Après la copie, place uniquement l’ancien dossier interne dans la corbeille (sans la vider), relance puis clique sur **Actualiser** et vérifie que les sons jouent depuis le disque externe avant de vider la corbeille.
+
+Si le disque est absent, les banques internes restent disponibles. Reconnecte le disque, clique sur **Actualiser** et rouvre les projets qui avaient été chargés pendant son absence. Si le disque change de lettre Windows ou de nom de volume macOS, sélectionne à nouveau son dossier. **Désactiver le dossier externe** retire seulement l’emplacement des préférences, sans supprimer les fichiers. Les banques restent authentifiées par leur manifeste signé : cette option ne permet pas d’importer des SFZ tiers.
 
 ## Vendre ses propres librairies
 

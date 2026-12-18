@@ -27,8 +27,15 @@ juce::Result LibraryManagement::remove(const Library& selection, bool french) {
                     "This library changed. Refresh the libraries and select it again.");
     };
     if (!ExpansionContent::safeSlug(selection.id)) return changed();
-    const auto folder = ExpansionContent::rootDirectory().getChildFile(selection.id);
-    if (folder.getFullPathName() != selection.directory.getFullPathName()) return changed();
+    const auto catalogue=ExpansionContent::installed();
+    const auto visible=catalogue->packs.find(selection.id);
+    if (visible==catalogue->packs.end() || visible->second.manifestDigest!=selection.manifestDigest) return changed();
+    const auto folder=ExpansionContent::asFile(visible->second.content.parent_path());
+    const auto internal=ExpansionContent::rootDirectory();
+    const auto external=ExpansionContent::externalDirectory();
+    if (folder.getFullPathName()!=selection.directory.getFullPathName()
+        || (folder.getParentDirectory()!=internal
+            && (external==juce::File{} || folder.getParentDirectory()!=external))) return changed();
 
     try {
         const auto base = ExpansionContent::native(folder);

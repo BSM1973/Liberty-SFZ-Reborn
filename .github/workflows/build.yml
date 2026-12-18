@@ -78,6 +78,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./packaging/library-windows.ps1 -Pack build/packs/glass-studio -OutputDir build/library-installers -TestUninstall
+      - name: Verify external-only library, offline recovery and project recall
+        run: cmake --build build --config Release --target VerifyExternalLibraries
       - uses: actions/upload-artifact@v4
         with:
           name: Liberty-SFZ-Reborn-Glass-Studio-${{ runner.os }}

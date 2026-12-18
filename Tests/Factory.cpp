@@ -47,6 +47,7 @@ float play(Plugin& p,int note){
 
 #include "Expansion.h"
 #include "BankManagement.h"
+#include "ExternalLibraries.h"
 #if JUCE_MAC
  #include "PublisherInstall.h"
 #endif
@@ -222,6 +223,11 @@ int main(int argc,char** argv){
             return 0;
         }
        #endif
+        if(argc==3 && arg(1)=="--external-libraries"){
+            checkExternalLibraries(File(arg(2)),temp);
+            std::cout<<"External storage, playback, duplicate handling, disconnection and stable project recall verified\n";
+            return 0;
+        }
         if(argc==2 && arg(1)=="--remove-installed-demo"){
             removeInstalledDemo(temp);
             std::cout<<"Native removal preserved neighbouring files, preset and unrelated layer\n";

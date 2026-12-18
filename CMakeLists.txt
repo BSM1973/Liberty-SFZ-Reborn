@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(LibertySFZReborn VERSION 0.9.4 LANGUAGES C CXX)
+project(LibertySFZReborn VERSION 0.9.5 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 enable_testing()
 add_executable(EngineTest Tests/Engine.cpp)
@@ -185,6 +185,9 @@ if(REBORN_FACTORY_ONLY)
       COMMAND "$<TARGET_FILE:VST3HostTest>" "${reborn_vst3_bundle}" "pack:glass-studio/GlassKeys.sfz"
               "${CMAKE_CURRENT_SOURCE_DIR}/Examples/GlassKeys.sfz"
       DEPENDS FactoryTest VST3HostTest VERBATIM)
+    add_custom_target(VerifyExternalLibraries
+      COMMAND "$<TARGET_FILE:FactoryTest>" --external-libraries "${CMAKE_CURRENT_BINARY_DIR}/packs"
+      DEPENDS FactoryTest RebornDemoLibrary VERBATIM)
     add_custom_target(VerifyManagedDemoLibrary
       COMMAND "$<TARGET_FILE:FactoryTest>" --remove-installed-demo
       DEPENDS FactoryTest VERBATIM)

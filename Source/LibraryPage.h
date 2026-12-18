@@ -241,6 +241,7 @@ void stepLibrary(int direction) {
 }
 
 #if REBORN_FACTORY_ONLY
+static Box externalLibraryButton()  { return {211,258,101,44}; }
 static Box refreshLibrariesButton() { return {44,900,159,40}; }
 static Box reorderLibrariesButton() { return {209,900,150,40}; }
 static Box presetLibraryButton()    { return {44,946,159,46}; }
@@ -333,6 +334,46 @@ void chooseManagedLibrary(bool deleting){
         });
 }
 
+void chooseExternalLibraryFolder(){
+    if(p.removingLibrary)return;
+    PopupMenu location;
+    const auto internal=ExpansionContent::rootDirectory();
+    const auto external=ExpansionContent::externalDirectory();
+    location.addSectionHeader(tr("Stockage des librairies","Library storage"));
+    location.addItem(1,tr("Choisir un dossier externe…","Choose external folder…"));
+    location.addItem(2,tr("Ouvrir le dossier interne","Open internal folder"),internal.isDirectory());
+    location.addItem(3,tr("Ouvrir le dossier externe","Open external folder"),external.isDirectory());
+    location.addItem(4,tr("Désactiver le dossier externe","Disable external folder"),external!=File{});
+    location.showMenuAsync(menuOptions(location,externalLibraryButton()),
+        [safe=Component::SafePointer<Editor>(this),internal,external](int result){
+            if(!safe || safe->p.removingLibrary)return;
+            if(result==1){
+                safe->chooser=std::make_unique<FileChooser>(safe->tr("Choisir le dossier des librairies","Choose library folder"),
+                    external.isDirectory()?external:File::getSpecialLocation(File::userHomeDirectory));
+                safe->chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectDirectories,
+                    [safe](const FileChooser& c){
+                        if(!safe || safe->p.removingLibrary)return;
+                        const auto folder=c.getResult();
+                        if(folder==File{})return;
+                        if(!ExpansionContent::setExternalDirectory(folder)){
+                            safe->showLibraryMessage(safe->tr("Choisis un dossier accessible, distinct du dossier interne. Le chemin n'a pas été enregistré.",
+                                "Choose an accessible folder separate from the internal folder. The path was not saved."));return;
+                        }
+                        safe->scanInstalledLibraries();
+                    });
+            }else if(result==2){
+                if(!internal.startAsProcess())safe->showLibraryMessage(internal.getFullPathName());
+            }else if(result==3){
+                if(!external.startAsProcess())safe->showLibraryMessage(external.getFullPathName());
+            }else if(result==4){
+                if(!ExpansionContent::setExternalDirectory({})){
+                    safe->showLibraryMessage(safe->tr("Impossible d’enregistrer le réglage.","Could not save the setting."));return;
+                }
+                safe->scanInstalledLibraries();
+            }
+        });
+}
+
 void scanInstalledLibraries() {
     // Collect only catalogues here. Sample validation and opening stay on the bank worker.
     const auto scan=p.refreshLibraries();
@@ -347,6 +388,14 @@ void scanInstalledLibraries() {
     StringArray lines;
     if(scan->scanFailed())lines.add(tr("Le dossier des librairies est inaccessible.",
                                        "The library folder could not be read."));
+    if(scan->configuredExternalFolder()!=File{})
+        lines.add(tr("Dossier externe : ","External folder: ")+scan->configuredExternalFolder().getFullPathName());
+    if(scan->externalOffline())
+        lines.add(tr("Disque externe indisponible. Reconnecte-le puis clique sur Actualiser. Les banques internes restent disponibles.",
+                     "External drive unavailable. Reconnect it and click Refresh. Internal libraries remain available."));
+    if(!scan->duplicateLibraries().isEmpty())
+        lines.add(tr("Copies en double : priorité au dossier interne pour ","Duplicate copies: internal folder preferred for ")
+                  +scan->duplicateLibraries().joinIntoString(", "));
     if(!scan->acceptedLibraries().isEmpty())
         lines.add(tr("Disponibles dans la bibliothèque : ","Available in the library: ")+scan->acceptedLibraries().joinIntoString(", "));
     if(!scan->untrustedLibraries().isEmpty()){
@@ -379,6 +428,8 @@ bool libraryMouse(int x,int y) {
             if(x>311)star(id);else assignSound(p.library[id]);
         }
 #if REBORN_FACTORY_ONLY
+    }else if(externalLibraryButton().contains(x,y)){
+        chooseExternalLibraryFolder();
     }else if(refreshLibrariesButton().contains(x,y)){
         scanInstalledLibraries();
     }else if(reorderLibrariesButton().contains(x,y)){
@@ -402,6 +453,7 @@ void library(Graphics& g) {
     filterList();
 #if REBORN_FACTORY_ONLY
     fill(g,{42,897,319,99},back);
+    badge(g,externalLibraryButton(),tr("Disque…","Drive…"),ExpansionContent::installed()->configuredExternalFolder()!=File{},16.f);
     badge(g,refreshLibrariesButton(),tr("Actualiser","Refresh"));
     badge(g,presetLibraryButton(),tr("Ouvrir un preset…","Open preset…"),true,17,.88f);
     badge(g,reorderLibrariesButton(),tr("Déplacer…","Reorder…"));

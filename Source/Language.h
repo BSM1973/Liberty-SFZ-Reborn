@@ -30,7 +30,11 @@
     badge(g,{1694,155,122,44},"English",!p.french);
     if(p.french || tab==5)title({1515,260,250,37},"INSTRUMENT "+letter(libraryLayer()));
     if(!p.french)return;
+   #if REBORN_FACTORY_ONLY
+    title({79,263,130,35},tr("BIBLIOTHÈQUE",""),16.f);
+   #else
     title({79,263,221,35},tr("BIBLIOTHÈQUE",""));
+   #endif
 #if !REBORN_FACTORY_ONLY
     badge(g,{44,943,315,51},tr("+ Ajouter des SFZ",""),true);
 #endif
