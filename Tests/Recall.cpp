@@ -291,6 +291,27 @@ int testLibraryAU(const juce::File& bundle);
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
+    if(argc==2 && String(argv[1])=="--preset-identity"){
+        Plugin proc;proc.prepareToPlay(48000,512);CHECK(waitLoad(proc));
+        const auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("RebornPresetIdentity","",false);
+        CHECK(dir.createDirectory().wasOk());
+        const auto first=dir.getChildFile("Piano Analog.reborn"), second=dir.getChildFile("Variation.reborn");
+        CHECK(proc.savePreset(first) && proc.currentPresetFile==first && !proc.presetDirty());
+        const auto old=proc.params[Character]->getValue();
+        proc.params[Character]->setValueNotifyingHost(old<.5f?.9f:.1f);
+        CHECK(proc.presetDirty());
+        CHECK(proc.savePreset(first) && !proc.presetDirty());
+        proc.params[Character]->setValueNotifyingHost(old);
+        CHECK(proc.presetDirty());
+        CHECK(proc.savePreset(second) && proc.currentPresetFile==second && !proc.presetDirty());
+        CHECK(proc.loadPreset(first) && waitLoad(proc));
+        CHECK(proc.currentPresetFile==first && !proc.presetDirty());
+        CHECK(!proc.loadPreset(dir.getChildFile("Missing.reborn")) && proc.currentPresetFile==first);
+        MemoryBlock session;proc.getStateInformation(session);
+        proc.setStateInformation(session.getData(),int(session.getSize()));
+        CHECK(waitLoad(proc)&&proc.currentPresetFile==File{});
+        CHECK(dir.deleteRecursively());return 0;
+    }
 #if JUCE_MAC
     if(argc==3 && String(argv[1])=="--library-au")
         return testLibraryAU(File(String::fromUTF8(argv[2])));

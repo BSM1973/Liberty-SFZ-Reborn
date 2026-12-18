@@ -20,8 +20,9 @@
  }
  void presetFile(bool save){
     if(p.status=="LOADING")return;
-    chooser=std::make_unique<FileChooser>(save?tr("Enregistrer le preset","Save preset"):tr("Ouvrir un preset","Open preset"),
-            File::getSpecialLocation(File::userDocumentsDirectory),"*.reborn");
+    const auto initial=p.currentPresetFile==File{}?File::getSpecialLocation(File::userDocumentsDirectory)
+        :(save?p.currentPresetFile:p.currentPresetFile.getParentDirectory());
+    chooser=std::make_unique<FileChooser>(save?tr("Enregistrer sous","Save preset as"):tr("Ouvrir un preset","Open preset"),initial,"*.reborn");
     int flags=save?(FileBrowserComponent::saveMode|FileBrowserComponent::warnAboutOverwriting)
                   :(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles);
     chooser->launchAsync(flags,[safe=Component::SafePointer<Editor>(this),save](const FileChooser& fc){
@@ -39,6 +40,19 @@
             }
             proc.savePreset(file);
         }else safe->openPresetFile(file);
+    });
+ }
+ void saveCurrentPreset(){
+    if(p.status=="LOADING")return;
+    if(p.currentPresetFile==File{}){presetFile(true);return;}
+    const auto file=p.currentPresetFile;
+    MessageManager::callAsync([safe=Component::SafePointer<Editor>(this),file]{
+        if(!safe)return;
+        {
+            ScopedLock guard(safe->p.ui);
+            if(safe->p.currentPresetFile!=file || safe->p.status=="LOADING")return;
+        }
+        safe->p.savePreset(file);
     });
  }
  static constexpr int cols[5]={752,841,934,1045,1151};

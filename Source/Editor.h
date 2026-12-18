@@ -37,6 +37,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  }
  std::uint32_t previewReset=0;
  bool wasFrench=false;
+ bool presetDirtyCached=true;
+ int presetRefresh=0;
  void timerCallback()override{
     ScopedLock guard(p.ui);syncPreview();syncRegionFinder();
    #if REBORN_FACTORY_ONLY
@@ -50,6 +52,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }
    #endif
     if(wasFrench!=p.french){words();wasFrench=p.french;}
+     if(++presetRefresh>=6){presetRefresh=0;presetDirtyCached=p.presetDirty();}
     masterPeaks=p.outputMeter.read();
     if(tab==4 && fxSelected>=0) spectrum.update(p.outputTap, juce::Time::getMillisecondCounterHiRes());
     repaint();
@@ -168,6 +171,26 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }else text(g,b,t,fontSize,on?cyan:white);
  }
  #include "LayerPage.h"
+ static Box presetBar(){return {403,1008,1035,34};}
+ static Box presetOpenButton(){return {838,1008,176,34};}
+ static Box presetSaveButton(){return {1020,1008,194,34};}
+ static Box presetSaveAsButton(){return {1220,1008,218,34};}
+ void drawPresetBar(Graphics& g){
+    fill(g,presetBar(),back);
+    const auto name=p.currentPresetFile==File{}?tr("Sans nom","Untitled"):p.currentPresetFile.getFileNameWithoutExtension();
+    g.setColour(presetDirtyCached?cyan:white);g.setFont(Font(FontOptions(19.f)));
+    g.drawFittedText(tr("Preset : ","Preset: ")+name+(presetDirtyCached?" *":""),Box(414,1008,414,34),Justification::centredLeft,1,.75f);
+    badge(g,presetOpenButton(),tr("Ouvrir","Open"),false,19.f,.8f);
+    badge(g,presetSaveButton(),tr("Enregistrer","Save"),false,19.f,.8f);
+    badge(g,presetSaveAsButton(),tr("Enregistrer sous…","Save as…"),false,19.f,.8f);
+ }
+ bool presetBarMouse(int x,int y){
+    if(!presetBar().contains(x,y))return false;
+    if(presetOpenButton().contains(x,y))presetFile(false);
+    else if(presetSaveButton().contains(x,y))saveCurrentPreset();
+    else if(presetSaveAsButton().contains(x,y))presetFile(true);
+    return true;
+ }
  #include "MidiPage.h"
  #include "Language.h"
  #include "FxPage.h"
@@ -400,7 +423,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     drawMaster(g);
     library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
-    keyboard(g);captions(g);drawMacroBank(g);
+    keyboard(g);captions(g);drawMacroBank(g);drawPresetBar(g);
 #if !REBORN_FACTORY_ONLY
     drawRelink(g);
 #endif
@@ -450,7 +473,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(relinkMouseDown(x,y))return;
 #endif
     layout();filterList();
-    if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
+    if(presetBarMouse(x,y))return;
+     if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
     if(at(1373,145,173,64)){tab=6;zoom=false;return;}
     if(tab==6&&at(400,241,1041,770)){midiMouse(x,y,e);return;}
     if(at(1170,145,200,64)){tab=5;zoom=false;return;}

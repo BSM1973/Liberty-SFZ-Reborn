@@ -43,6 +43,8 @@ public:
  FolderMaps sampleFolders;
  Paths paths{names[0]},requested=paths;
  bool recallPending=false;
+ File currentPresetFile;
+ MemoryBlock savedPresetState;
  RangedAudioParameter* xy[2]{};
  struct MacroBanks {
     // The active bank lives in the four automatable parameters.
@@ -111,6 +113,7 @@ public:
     std::optional<Catalogue> catalogue; // Only a host session owns the library and language.
     FolderMaps sampleFolders;
     bool userRelink=false;
+    File presetFile;
     std::array<bool,4> verifyBank{}; // Explicit replacements must be reopened even when already cached.
  };
  using FolderIssue=FolderRelink::Issue;
@@ -869,6 +872,11 @@ public:
     if(!commitLoad(wanted,banks,recall,folders))return false;
     pendingPackSession.reset();
     if(comparePatch)writeState(after,true);
+    if(recall){
+        currentPresetFile=hostRecall?File{}:recall->presetFile;
+        savedPresetState.reset();
+        if(currentPresetFile!=File{} && !recall->userRelink)writeState(savedPresetState,true);
+    }
     if(recall && recall->userRelink)catalogueChangedMessage->request();
     else if(hostRecall)catalogueChangedMessage->cancel();
     else if(replacingPending || pathsChanged || foldersChanged || before!=after)catalogueChangedMessage->request();
@@ -1013,20 +1021,30 @@ public:
     return temporary.getFile().getSize()==int64(block.getSize())
         && temporary.overwriteTargetFileWithTemporary();
  }
+ bool presetDirty(){
+    ScopedLock guard(ui);
+    if(currentPresetFile==File{} || savedPresetState.getSize()==0)return true;
+    if(status=="LOADING")return false;
+    MemoryBlock current;writeState(current,true);
+    return current!=savedPresetState;
+ }
  bool savePreset(const File& file){
-    MemoryBlock block;
+    MemoryBlock block,canonical;
     int ticket;
     {
         ScopedLock guard(ui);
         if(status=="LOADING")return false;
         ticket=generation.load();
         writeState(block,true,file);
+        writeState(canonical,true);
     }
     const bool saved=writePresetFile(file,block);
     ScopedLock guard(ui);
-    if(ticket==generation)
+    if(ticket==generation){
+        if(saved){currentPresetFile=file;savedPresetState=canonical;}
         status=saved?(french?String::fromUTF8("Preset enregistré"):String("Preset saved"))
                     :(french?String::fromUTF8("Échec de l’écriture"):String("Write failed"));
+    }
     return saved;
  }
  // File I/O stays outside ui. Opening a second preset or requesting another
@@ -1133,6 +1151,7 @@ public:
     }
     if(!in||!isPositiveAndBelow(s.routes,5)||s.voices<1||s.voices>64||!isPositiveAndBelow(s.filter,4)||!isPositiveAndBelow(s.curve,4)||!isPositiveAndBelow(s.shape,4)||!isPositiveAndBelow(s.mode,3))return false;
     auto state=std::make_shared<Recall>();state->settings=s;
+    if(preset && opening)state->presetFile=opening->file;
     if(x->hasAttribute("midi")&&!state->pattern.parse(x->getStringAttribute("midi").toStdString()))return false;
     auto bounded=[](double v,double lo,double hi){return float(std::isfinite(v)?jlimit(lo,hi,v):lo);};
     for(int i=0;i<Count;i++)
