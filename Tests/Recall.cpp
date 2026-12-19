@@ -293,6 +293,44 @@ int testLibraryAU(const juce::File& bundle);
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
+    if(argc==3 && String(argv[1])=="--multi-articulation-recall"){
+        const auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("LibertyMultiArticulation","",false);
+        CHECK(dir.createDirectory().wasOk());
+        const auto sample=File(String::fromUTF8(argv[2])).getChildFile("Soft.wav");
+        CHECK(sample.copyFileTo(dir.getChildFile("Soft.wav")));
+        const auto bank=dir.getChildFile("Multi.sfz");
+        CHECK(bank.replaceWithText("<master> sw_lokey=12 sw_hikey=16 sw_default=12 "
+           "<region> key=60 sw_last=12 sample=Soft.wav "
+           "<region> key=60 sw_last=14 sample=Soft.wav "
+           "<master> sw_lokey=14 sw_hikey=18 sw_default=18 "
+           "<region> key=61 sw_last=14 sample=Soft.wav "
+           "<region> key=61 sw_last=18 sample=Soft.wav"));
+        {
+            auto instance=std::make_unique<Plugin>();auto& p=*instance;
+            p.prepareToPlay(48000,512);p.loadSet(Plugin::Paths{bank.getFullPathName()},{});CHECK(waitLoad(p));
+            CHECK(p.editAutomation(0,4,{0,14})&&p.addAutomationTarget(0,4,{1,14}));
+            CHECK(p.configureAutomationCC(0,24));
+            p.setHostAutomationValue(0,4);
+            MemoryBlock session,preset;p.getStateInformation(session);p.writeState(preset,true);
+            CHECK(p.editAutomation(0,4,{},true));p.setHostAutomationValue(0,0);
+            CHECK(p.readState(preset.getData(),int(preset.getSize()),true)&&waitLoad(p));
+            CHECK(p.automation.layers[0].targetCount(4)==2&&p.hostAutomationValue(0)==4);
+            AudioBuffer<float> audio(2,512);MidiBuffer midi;p.processBlock(audio,midi);
+            CHECK(p.engine.domainSelection[0]==15&&p.engine.domainSelection[1]==15&&!p.engine.notes[14].down);
+            CHECK(p.editAutomation(0,4,{},true));p.setHostAutomationValue(0,0);
+            p.setStateInformation(session.getData(),int(session.getSize()));CHECK(waitLoad(p));
+            CHECK(p.automation.layers[0].targetCount(4)==2&&p.automation.layers[0].cc==24);
+            const auto map=p.expressionMap(0);const auto mapFile=dir.getChildFile("Combined.libertymap");
+            CHECK(Plugin::writeExpressionFile(mapFile,map,0,0,"Combined"));
+            ExpressionMap read;CHECK(Plugin::readExpressionFile(mapFile,read)&&read.route.targetCount(4)==2);
+            CHECK(p.editAutomation(0,4,{},true)&&p.importExpressionMap(0,p.articulationBankRevision[0],read));
+            midi.addEvent(MidiMessage::controllerEvent(1,24,4),64);p.processBlock(audio,midi);
+            CHECK(p.engine.domainSelection[0]==15&&p.engine.domainSelection[1]==15&&!p.engine.notes[14].down);
+            CHECK(p.removeAutomationTarget(0,4,0)&&p.automation.layers[0].targetCount(4)==1);
+            CHECK(p.automation.layers[0].slots[3].domain==1);
+        }
+        CHECK(dir.deleteRecursively());return 0;
+    }
     if(argc==3 && String(argv[1])=="--keyswitch-recall"){
         auto instance=std::make_unique<Plugin>();auto& p=*instance;
         p.prepareToPlay(48000,512);

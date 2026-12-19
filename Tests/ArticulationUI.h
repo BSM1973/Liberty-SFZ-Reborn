@@ -98,6 +98,22 @@ bool EditorTest::articulationPanel(const File& previews){
     click(editor.managerButton().getCentre());UI_EXPECT(editor.tab==7);
     click({595,330});UI_EXPECT(editor.managerLayer==2&&editor.managerRows.empty());
     UI_EXPECT(screenshot(editor,previews,"06-Articulations-Manager-Empty"));
+    p.rack.part[2].bank=parse("<master> sw_lokey=40 sw_hikey=41 sw_default=40 "
+        "<region> key=70 sw_last=40 sample=a <region> key=70 sw_last=41 sample=b "
+        "<master> sw_lokey=44 sw_hikey=45 sw_default=44 "
+        "<region> key=71 sw_last=44 sample=c <region> key=71 sw_last=45 sample=d",sample);
+    ++p.articulationBankRevision[2];p.rack.part[2].reset();render();
+    click({600,editor.managerRow(1).getCentreY()});
+    click(editor.automationButton().getCentre());UI_EXPECT(editor.automationEditing);
+    click(editor.automationSlotBox(3).getCentre());click(editor.automationAddBox().getCentre());
+    UI_EXPECT(p.automation.layers[2].targetCount(3)==1);
+    click({1300,275});click({600,editor.managerRow(3).getCentreY()});
+    click(editor.automationButton().getCentre());click(editor.automationSlotBox(3).getCentre());
+    click(editor.automationAddBox().getCentre());
+    UI_EXPECT(p.automation.layers[2].targetCount(3)==2);
+    click({900,768});render();
+    UI_EXPECT(p.rack.part[2].domainSelection[0]==42&&p.rack.part[2].domainSelection[1]==46);
+    UI_EXPECT(screenshot(editor,previews,"10-Multi-Articulation-Compact-EN"));
     return true;
 }
 }

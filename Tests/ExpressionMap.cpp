@@ -25,7 +25,7 @@ int main(){
     CHECK(decodeExpressionMap(crlf,restored));
     CHECK(decodeExpressionMap("\xef\xbb\xbf"+bytes,restored));
     const auto replace=[&](std::string from,std::string to){auto copy=bytes;copy.replace(copy.find(from),from.size(),to);return copy;};
-    CHECK(!decodeExpressionMap(replace("MAP 1","MAP 2"),restored));
+    CHECK(!decodeExpressionMap(replace("MAP 1","MAP 3"),restored));
     CHECK(!decodeExpressionMap(replace("cc 22","cc 64"),restored));
     CHECK(!decodeExpressionMap(replace("slot 16","slot 1"),restored));
     CHECK(!decodeExpressionMap(replace("slot 16 0 14","slot 16 128 14"),restored));

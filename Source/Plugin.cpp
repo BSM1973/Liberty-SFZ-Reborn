@@ -166,6 +166,14 @@ public:
     if(!audio.isLocked()||status=="LOADING")return false;
     return remove?automation.clear(layer,slot):automation.bind(rack,layer,slot,target);
  }
+ bool addAutomationTarget(int layer,int slot,ArticulationSlot target){
+    ScopedTryLock audio(getCallbackLock());
+    return audio.isLocked()&&status!="LOADING"&&automation.add(rack,layer,slot,target);
+ }
+ bool removeAutomationTarget(int layer,int slot,int domain){
+    ScopedTryLock audio(getCallbackLock());
+    return audio.isLocked()&&status!="LOADING"&&automation.remove(layer,slot,domain);
+ }
  bool configureAutomationCC(int layer,int cc){
     ScopedTryLock audio(getCallbackLock());
     return audio.isLocked()&&status!="LOADING"&&automation.configureCC(layer,cc);
@@ -176,13 +184,15 @@ public:
     if(!ArticulationAutomation::validLayer(layer))return map;
     const auto& bank=rack.part[layer].bank;
     map.signature=expressionSignature(bank);map.route=automation.layers[layer];
+    auto targetName=[&](ArticulationSlot target){
+        if(switchNames[layer][target.note].isNotEmpty())return switchNames[layer][target.note].toStdString();
+        for(const auto& a:bank.articulations)if(a.domain==target.domain&&a.select==target.note)return articulationName(a,french);
+        return midiNoteName(target.note);
+    };
     for(int i=0;i<ArticulationAutomation::count;++i){
-        const auto target=map.route.slots[i];
-        if(!target.valid())continue;
-        if(switchNames[layer][target.note].isNotEmpty())map.names[i]=switchNames[layer][target.note].toStdString();
-        else for(const auto& a:bank.articulations)if(a.domain==target.domain&&a.select==target.note){
-            map.names[i]=articulationName(a,french);break;
-        }
+        const auto target=map.route.slots[i];if(!target.valid())continue;
+        map.names[i]=targetName(target);
+        for(const auto& extra:map.route.extras[i])if(extra.valid())map.names[i]+=" + "+targetName(extra);
     }
     return map;
  }
@@ -225,8 +235,9 @@ public:
  bool previewAutomation(int layer,int slot){
     if(status=="LOADING"||!ArticulationAutomation::validLayer(layer)||!ArticulationAutomation::validSlot(slot))return false;
     const auto target=automation.layers[layer].slots[slot-1];
-    if(!ArticulationAutomation::exists(rack.part[layer].bank,target))return false;
-    return articulationQueue.push({articulationBankRevision[layer],layer,target.domain,target.note});
+    const auto& extra=automation.layers[layer].extras[slot-1];
+    if(!validArticulationCombination(rack.part[layer].bank,target,extra))return false;
+    return articulationQueue.push({articulationBankRevision[layer],layer,target.domain,target.note,extra});
  }
  int hostAutomationValue(int layer)const{
     const auto* param=automationParams[layer];
@@ -1280,6 +1291,10 @@ public:
             if(!target.valid())continue;
             auto* entry=el->createNewChildElement("articulationSlot");
             entry->setAttribute("slot",slot);entry->setAttribute("domain",target.domain);entry->setAttribute("note",target.note);
+            for(const auto& extra:route.extras[slot-1])if(extra.valid()){
+                auto* item=entry->createNewChildElement("additional");
+                item->setAttribute("domain",extra.domain);item->setAttribute("note",extra.note);
+            }
         }
         el->setAttribute("low",ch.lo);el->setAttribute("high",ch.hi);
         el->setAttribute("db",double(ch.db));el->setAttribute("pan",double(ch.pan));el->setAttribute("cents",double(ch.cents));
@@ -1404,8 +1419,19 @@ public:
         for(auto* entry:c->getChildIterator())if(entry->hasTagName("articulationSlot")){
             const int slot=entry->getIntAttribute("slot",0);
             const int domain=entry->getIntAttribute("domain",-2),note=entry->getIntAttribute("note",-1);
-            if(ArticulationAutomation::validSlot(slot)&&domain>=-1&&domain<maxSwitchDomains&&note>=0&&note<128)
-                state->automation.layers[index].slots[slot-1]={domain,note};
+            if(ArticulationAutomation::validSlot(slot)&&domain>=-1&&domain<maxSwitchDomains&&note>=0&&note<128){
+                auto& route=state->automation.layers[index];
+                // Parse the whole group; malformed/duplicate/overflowing targets
+                // invalidate this slot rather than silently selecting a subset.
+                route.slots[slot-1]={domain,note};route.extras[slot-1]={};
+                bool valid=true;
+                for(auto* item:entry->getChildIterator())if(item->hasTagName("additional")){
+                    const ArticulationSlot target{item->getIntAttribute("domain",-2),item->getIntAttribute("note",-1)};
+                    const int before=route.targetCount(slot);
+                    if(!route.add(slot,target)||route.targetCount(slot)!=before+1){valid=false;break;}
+                }
+                if(!valid){route.slots[slot-1]={};route.extras[slot-1]={};}
+            }
         }
         auto& ch=state->mix.layer[index++];
         ch.lo=jlimit(0,127,c->getIntAttribute("low"));

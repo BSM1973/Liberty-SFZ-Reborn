@@ -74,20 +74,47 @@ public:
         return false;
     }
 };
-// A direct manager selection is NOT a MIDI note. It sets just the selected
-// domain of the addressed layer, leaving held keys, prior notes, pedal and
-// voices untouched. Host MIDI keeps its existing layered semantics.
-struct ArticulationCommand {std::uint32_t bankRevision=0;int layer=-1,domain=-1,note=-1;};
-inline bool applyArticulationCommand(Layers& rack,const std::array<std::uint32_t,4>& revisions,const ArticulationCommand& c){
-    if(c.layer<0||c.layer>=4||c.note<0||c.note>=128||revisions[c.layer]!=c.bankRevision)return false;
-    auto& e=rack.part[c.layer];const auto& b=e.bank;
-    if(c.domain==-1){
-        if(!b.legacySticky[c.note])return false;
-        e.legacyArticulation=c.note;
-    }else{
-        if(c.domain<0||size_t(c.domain)>=b.switchDomains.size()||!b.switchDomains[c.domain].assigned.test(c.note))return false;
-        e.domainSelection[c.domain]=std::uint8_t(c.note+1);
+// A command can select up to eight distinct SFZ domains atomically, on one
+// layer. No note-on, voice retrigger, pedal or previous-note mutation.
+struct ArticulationSlot {
+    int domain=-1,note=-1;
+    bool valid()const{return note>=0&&note<128;}
+    bool empty()const{return domain==-1&&note==-1;}
+};
+static constexpr int maxCombinationTargets=8;
+using ArticulationExtras=std::array<ArticulationSlot,maxCombinationTargets-1>;
+struct ArticulationCommand {
+    std::uint32_t bankRevision=0;
+    int layer=-1,domain=-1,note=-1;
+    ArticulationExtras extras{};
+};
+inline bool articulationTargetExists(const Bank& b,ArticulationSlot target){
+    if(!target.valid())return false;
+    if(target.domain==-1)return b.legacySticky[target.note];
+    return target.domain>=0&&target.domain<maxSwitchDomains&&size_t(target.domain)<b.switchDomains.size()&&
+           b.switchDomains[target.domain].assigned.test(target.note);
+}
+inline bool validArticulationCombination(const Bank& bank,ArticulationSlot primary,const ArticulationExtras& extra){
+    if(!articulationTargetExists(bank,primary))return false;
+    std::bitset<maxSwitchDomains+1> domains;domains.set(primary.domain+1);
+    for(const auto& target:extra){
+        if(target.empty())continue;
+        if(!articulationTargetExists(bank,target)||domains.test(target.domain+1))return false;
+        domains.set(target.domain+1);
     }
+    return true;
+}
+inline bool applyArticulationCommand(Layers& rack,const std::array<std::uint32_t,4>& revisions,const ArticulationCommand& c){
+    if(c.layer<0||c.layer>=4||revisions[c.layer]!=c.bankRevision)return false;
+    auto& e=rack.part[c.layer];const ArticulationSlot primary{c.domain,c.note};
+    // Validate the entire selection before any change, including stale targets.
+    if(!validArticulationCombination(e.bank,primary,c.extras))return false;
+    auto select=[&](ArticulationSlot target){
+        if(target.domain==-1)e.legacyArticulation=target.note;
+        else e.domainSelection[target.domain]=std::uint8_t(target.note+1);
+    };
+    select(primary);
+    for(const auto& target:c.extras)if(target.valid())select(target);
     e.articulation=c.note;
     return true;
 }

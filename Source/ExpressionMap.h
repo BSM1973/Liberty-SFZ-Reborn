@@ -49,19 +49,25 @@ inline bool expressionEmpty(const ExpressionMap& m){
 }
 inline bool expressionCompatible(const Bank& b,const ExpressionMap& m){
     if(m.signature!=expressionSignature(b)||(m.route.cc!=-1&&!ArticulationAutomation::allowedCC(m.route.cc)))return false;
-    for(const auto& s:m.route.slots){
-        if(s.note==-1&&s.domain==-1)continue;
-        if(!ArticulationAutomation::exists(b,s))return false;
+    for(int i=0;i<ArticulationAutomation::count;++i){
+        const auto primary=m.route.slots[i];const auto& extra=m.route.extras[i];
+        if(primary.empty()){
+            for(const auto& target:extra)if(!target.empty())return false;
+        }else if(!validArticulationCombination(b,primary,extra))return false;
     }
     return true;
 }
 inline std::string encodeExpressionMap(const ExpressionMap& m){
     std::ostringstream out;out.imbue(std::locale::classic());
-    out<<"LIBERTY_EXPRESSION_MAP 1\n"<<"bank "<<std::hex<<std::setw(16)<<std::setfill('0')<<m.signature
+    out<<"LIBERTY_EXPRESSION_MAP "<<(m.route.combined()?2:1)<<"\n"<<"bank "<<std::hex<<std::setw(16)<<std::setfill('0')<<m.signature
        <<std::dec<<"\ncc "<<m.route.cc<<"\n";
     for(int i=0;i<ArticulationAutomation::count;++i){
         const auto s=m.route.slots[i];
-        if(s.valid())out<<"slot "<<i+1<<" "<<s.domain<<" "<<s.note<<" "<<std::quoted(expressionLabel(m.names[i]))<<"\n";
+        if(s.valid()){
+            out<<"slot "<<i+1<<" "<<s.domain<<" "<<s.note<<" "<<std::quoted(expressionLabel(m.names[i]))<<"\n";
+            for(const auto& target:m.route.extras[i])if(target.valid())
+                out<<"add "<<i+1<<" "<<target.domain<<" "<<target.note<<"\n";
+        }
     }
     out<<"end\n";return out.str();
 }
@@ -74,7 +80,7 @@ inline bool decodeExpressionMap(const std::string& source,ExpressionMap& result)
     if(!std::getline(input,line))return false;clean(line);
     if(line.size()>=3&&line.compare(0,3,"\xef\xbb\xbf")==0)line.erase(0,3);
     std::istringstream header(line);header.imbue(std::locale::classic());
-    if(!(header>>word>>version)||word!="LIBERTY_EXPRESSION_MAP"||version!=1||!onlyEnd(header))return false;
+    if(!(header>>word>>version)||word!="LIBERTY_EXPRESSION_MAP"||(version!=1&&version!=2)||!onlyEnd(header))return false;
     if(!std::getline(input,line))return false;clean(line);
     std::istringstream bank(line);bank.imbue(std::locale::classic());
     if(!(bank>>word>>hash)||word!="bank"||hash.size()!=16||!onlyEnd(bank))return false;
@@ -92,8 +98,15 @@ inline bool decodeExpressionMap(const std::string& source,ExpressionMap& result)
         if(ended){if(line.find_first_not_of(" \t")!=std::string::npos)return false;continue;}
         if(line=="end"){ended=true;continue;}
         std::istringstream row(line);row.imbue(std::locale::classic());int slot=0;ArticulationSlot target;std::string name;
-        if(!(row>>word>>slot>>target.domain>>target.note)||word!="slot"||!ArticulationAutomation::validSlot(slot)||
-           target.domain<-1||target.domain>=maxSwitchDomains||!target.valid()||candidate.route.slots[slot-1].valid())return false;
+        if(!(row>>word>>slot>>target.domain>>target.note)||!ArticulationAutomation::validSlot(slot)||
+           target.domain<-1||target.domain>=maxSwitchDomains||!target.valid())return false;
+        if(word=="add"){
+            const int before=candidate.route.targetCount(slot);
+            if(version!=2||before==0||!onlyEnd(row)||!candidate.route.add(slot,target)||
+               candidate.route.targetCount(slot)!=before+1)return false;
+            continue;
+        }
+        if(word!="slot"||candidate.route.slots[slot-1].valid())return false;
         row>>std::ws;if(row.peek()!='"'||!(row>>std::quoted(name))||!onlyEnd(row)||name.size()>512||name!=expressionLabel(name))return false;
         candidate.route.slots[slot-1]=target;candidate.names[slot-1]=std::move(name);
     }
@@ -110,7 +123,10 @@ struct ExpressionFill {int added=0,remaining=0;};
 inline ExpressionFill fillExpressionSlots(const Bank& bank,ArticulationAutomation::Layer& route){
     ExpressionFill result;
     std::array<std::bitset<128>,maxSwitchDomains+1> seen{};
-    for(const auto& s:route.slots)if(ArticulationAutomation::exists(bank,s))seen[s.domain+1].set(s.note);
+    auto mark=[&](ArticulationSlot s){if(ArticulationAutomation::exists(bank,s))seen[s.domain+1].set(s.note);};
+    for(int i=0;i<ArticulationAutomation::count;++i){
+        mark(route.slots[i]);for(const auto& target:route.extras[i])mark(target);
+    }
     for(const auto& a:bank.articulations){
         const ArticulationSlot target{a.domain,a.select};
         if(!ArticulationAutomation::exists(bank,target)||seen[target.domain+1].test(target.note))continue;
@@ -136,9 +152,12 @@ inline std::string expressionCSV(const ExpressionMap& map,int layer){
     out<<"Slot,Articulation,SFZ domain,SFZ MIDI note,CC,CC value,DAW parameter,DAW value\r\n";
     for(int s=1;s<=ArticulationAutomation::count;++s){
         const auto target=map.route.slots[s-1];if(!target.valid())continue;
-        out<<s<<","<<csv(expressionName(map,s))<<","<<target.domain<<","<<target.note<<",";
-        if(map.route.cc>=0)out<<map.route.cc<<","<<s;else out<<",";
-        out<<",Articulation "<<char('A'+layer)<<","<<s<<"\r\n";
+        auto row=[&](ArticulationSlot part){
+            out<<s<<","<<csv(expressionName(map,s))<<","<<part.domain<<","<<part.note<<",";
+            if(map.route.cc>=0)out<<map.route.cc<<","<<s;else out<<",";
+            out<<",Articulation "<<char('A'+layer)<<","<<s<<"\r\n";
+        };
+        row(target);for(const auto& extra:map.route.extras[s-1])if(extra.valid())row(extra);
     }
     return out.str();
 }

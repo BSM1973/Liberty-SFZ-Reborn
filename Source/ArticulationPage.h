@@ -95,22 +95,55 @@ String automationName(ArticulationSlot target)const{
         if(a.domain==target.domain&&a.select==target.note)return String::fromUTF8(articulationName(a,p.french).c_str());
     return String::fromUTF8(midiNoteName(target.note).c_str());
 }
+static Box automationAddBox(){return {1130,365,283,50};}
+static Box automationRemoveBox(){return {1130,310,283,44};}
+String automationTargetDescription(ArticulationSlot target)const{
+    const String domain=target.domain<0?tr("Historique","Legacy"):tr("Groupe ","Group ")+String(target.domain+1);
+    return domain+" • "+automationName(target)+" ("+String(target.note)+")";
+}
+String automationSlotName(int slot)const{
+    const auto& route=p.automation.layers[automationLayer];
+    String name=automationName(route.slots[slot-1]);
+    for(const auto& extra:route.extras[slot-1])if(extra.valid())name+=" + "+automationName(extra);
+    return name;
+}
+void automationRemoveMenu(){
+    const auto& route=p.automation.layers[automationLayer];
+    const auto primary=route.slots[automationSlot-1];
+    if(!primary.valid()){automationNotice=tr("Slot vide.","Empty slot.");repaint();return;}
+    StringArray items;std::vector<int> domains;
+    auto append=[&](ArticulationSlot target){
+        if(!target.valid())return;
+        items.add(tr("Retirer : ","Remove: ")+automationTargetDescription(target));domains.push_back(target.domain);
+    };
+    append(primary);for(const auto& extra:route.extras[automationSlot-1])append(extra);
+    const int layer=automationLayer,slot=automationSlot;const auto revision=automationRevision;
+    menu(items,[this,domains,layer,slot,revision](int choice){
+        if(!expressionPageCurrent(layer,revision)||automationSlot!=slot||choice<0||size_t(choice)>=domains.size())return;
+        automationNotice=p.removeAutomationTarget(layer,slot,domains[choice])?tr("Groupe retiré.","Group removed."):tr("Moteur occupé.","Engine busy.");
+        repaint();
+    },automationRemoveBox(),-1);
+}
 void automationDraw(Graphics& g){
     fill(g,managerArea(),back);
-    text(g,{425,254,750,44},tr("AUTOMATISATION DES ARTICULATIONS","ARTICULATION AUTOMATION"),25,white,true,true);
+    text(g,{425,254,750,44},tr("MULTI-ARTICULATIONS","MULTI-ARTICULATION AUTOMATION"),25,white,true,true);
     badge(g,{1220,254,193,44},tr("Retour","Back"));
-    text(g,{425,310,988,44},letter(automationLayer)+"  /  "+layerName(automationLayer),24,white,true,true);
-    text(g,{425,365,988,50},tr("Articulation à affecter : ","Articulation to assign: ")+
-         (automationTarget.valid()?automationName(automationTarget):tr("Aucune sélection","No selection")),21,cyan,true,true);
     const auto& route=p.automation.layers[automationLayer];
+    text(g,{425,310,695,44},letter(automationLayer)+" / "+layerName(automationLayer)+" / S"+String(automationSlot)+
+         " • "+String(route.targetCount(automationSlot))+tr(" groupe(s)"," group(s)"),21,white,true,true);
+    badge(g,automationRemoveBox(),tr("Voir / retirer groupes","View / remove groups"),false,18);
+    text(g,{425,365,695,50},tr("Sélection : ","Selection: ")+
+         (automationTarget.valid()?automationTargetDescription(automationTarget):tr("Aucune sélection","No selection")),19,cyan,true,true);
+    badge(g,automationAddBox(),tr("Ajouter au slot","Add to slot"),automationTarget.valid(),18);
     for(int slot=1;slot<=ArticulationAutomation::count;++slot){
         const auto b=automationSlotBox(slot);
         const auto target=route.slots[slot-1];
         fill(g,b,slot==automationSlot?Colour(0xff244357):Colour(0xff202c3b));
-        text(g,{b.getX()+8,b.getY()+3,b.getWidth()-16,25},"S"+String(slot),18,slot==automationSlot?cyan:white,true,true);
-        text(g,{b.getX()+8,b.getY()+29,b.getWidth()-16,30},automationName(target),18,target.valid()?white:Colour(0xff8493a5),false,true);
+        text(g,{b.getX()+8,b.getY()+3,b.getWidth()-16,25},"S"+String(slot)+
+            (route.targetCount(slot)>1?" • "+String(route.targetCount(slot))+tr(" groupes"," groups"):String()),18,slot==automationSlot?cyan:white,true,true);
+        text(g,{b.getX()+8,b.getY()+29,b.getWidth()-16,30},automationSlotName(slot),18,target.valid()?white:Colour(0xff8493a5),false,true);
     }
-    badge(g,{425,745,318,47},tr("Affecter la sélection","Assign selection"),automationTarget.valid(),19);
+    badge(g,{425,745,318,47},tr("Remplacer le slot","Replace slot"),automationTarget.valid(),19);
     badge(g,{757,745,318,47},tr("Tester le slot","Try slot"),false,19);
     badge(g,{1089,745,324,47},tr("Effacer le slot","Clear slot"),false,19);
     text(g,{425,809,330,43},tr("Contrôleur MIDI (CC)","MIDI controller (CC)"),20,white,true,true);
@@ -131,6 +164,13 @@ void automationDraw(Graphics& g){
 void automationMouse(Point<int> pt){
     if(Box(1220,254,193,44).contains(pt)){closeAutomation();repaint();return;}
     if(p.status=="LOADING"||automationRevision!=p.articulationBankRevision[automationLayer]){closeAutomation();repaint();return;}
+    if(automationAddBox().contains(pt)){
+        automationNotice=p.addAutomationTarget(automationLayer,automationSlot,automationTarget)?
+            tr("Groupe ajouté au slot.","Group added to slot."):
+            tr("Conflit de groupe, limite de 8 ou moteur occupé.","Group conflict, limit of 8 or engine busy.");
+        repaint();return;
+    }
+    if(automationRemoveBox().contains(pt)){automationRemoveMenu();return;}
     if(expressionAutoBox().contains(pt)){
         const auto result=p.autoFillExpression(automationLayer,automationRevision);
         automationNotice=result?String(result->added)+tr(" ajoutés • "," added • ")+String(result->remaining)+tr(" hors capacité"," beyond capacity"):
