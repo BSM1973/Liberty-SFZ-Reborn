@@ -20,6 +20,15 @@ jobs:
         shell: bash
         run: python3 packaging/test-publisher-binding.py packaging/PublisherPublicKey.pem build/Reborn_artefacts/Release
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Generate the physical DAW qualification kit
+        if: runner.os == 'macOS'
+        run: python3 Qualification/make-kit.py --output build/qualification
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: Liberty-SFZ-Reborn-v0.11.0-DAW-Qualification
+          path: build/qualification/
+          if-no-files-found: error
       - name: Read installer version from CMake
         shell: bash
         run: |
