@@ -50,6 +50,9 @@ struct Engine {
  double controlLfo=0;
  bool sustain=false,offline=false;
  int articulation=-1;
+ int legacyArticulation=-1,previousNote=-1;
+ // Zero means no explicit selection yet; MIDI note + 1 fits in a byte.
+ std::array<std::uint8_t,maxSwitchDomains> domainSelection{};
  unsigned rng=1234567;
  std::uint64_t event=0;
  Voice voice[64];
@@ -59,7 +62,11 @@ struct Engine {
     unsigned next=0,step=0;
     std::uint64_t pressOrder=0;
     float inputVelocity=0;
-    struct Selection {double random=0;int sw=-1;} selection,pendingSelection;
+    struct Selection {
+        double random=0;
+        int sw=-1,previous=-1;
+        std::array<std::uint8_t,maxSwitchDomains> domains{};
+    } selection,pendingSelection;
     double velocity=0,pendingVelocity=0;
     unsigned pendingStep=0;
     bool down=false,pending=false;
@@ -67,7 +74,7 @@ struct Engine {
  std::array<KeyState,128> notes{};
  int leadKey=-1,region=0;
  double cursorFrame=0;
- void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;notes={};for(auto& v:voice)v=Voice{};leadKey=-1;region=0;cursorFrame=0;sustain=false;}
+ void reset(){fxProcessor.reset();for(auto& channel:state)std::fill_n(channel,4,0.);articulation=bank.initial;legacyArticulation=bank.legacyInitial;previousNote=-1;domainSelection.fill(0);notes={};for(auto& v:voice)v=Voice{};leadKey=-1;region=0;cursorFrame=0;sustain=false;}
  void prepare(double fs){
     sr=fs;
     phase=phaseOrigin=clockRate=0;
@@ -145,14 +152,22 @@ struct Engine {
  void on(int n,float velocity){
     if(n<0||n>127)return;
     auto& key=notes[n];
+    const int previous=previousNote;
+    previousNote=n;
     if(bank.switches[n]){
         key.down=true;
         if(bank.sticky[n])articulation=n;
+        if(bank.legacySticky[n]||(bank.switchDomains.empty()&&bank.sticky[n]))legacyArticulation=n;
+        for(size_t i=0;i<bank.switchDomains.size();++i){
+            const auto& d=bank.switchDomains[i];
+            if(n>=d.lo&&n<=d.hi)domainSelection[i]=std::uint8_t(n+1);
+        }
         return;
     }
     if(articulation<0)articulation=bank.initial;
     rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;
-    key.selection={rng/4294967296.,articulation};
+    key.selection={rng/4294967296.,legacyArticulation>=0?legacyArticulation:
+        (bank.switchDomains.empty()?bank.initial:bank.legacyInitial),previous,domainSelection};
     key.inputVelocity=velocity;
     key.velocity=cfg.velocity(velocity);
     key.step=key.next++;
@@ -215,14 +230,20 @@ struct Engine {
     }
     return available?available:oldest;
  }
- bool fire(int n,double vel,unsigned step,KeyState::Selection selection,Trigger trigger,bool returning=false){
+ int selectedSwitch(const Region& z,const KeyState::Selection& selection)const{
+    if(z.swDomain<0)return selection.sw;
+    const auto value=selection.domains[z.swDomain];
+    return value?int(value)-1:bank.switchDomains[z.swDomain].initial;
+ }
+ bool fire(int n,double vel,unsigned step,const KeyState::Selection& selection,Trigger trigger,bool returning=false){
     ++event;
     const int level=std::max(1,int(std::round(vel*127)));
     const auto matches=[&](const Region& z){
         return z.trigger==trigger && (!returning || !z.one)
             && int(step%unsigned(z.length))+1==z.position
             && n>=z.lo && n<=z.hi && level>=z.lv && level<=z.hv
-            && (z.sw<0 || z.sw==selection.sw) && (z.down<0 || notes[z.down].down)
+            && (z.sw<0 || z.sw==selectedSwitch(z,selection)) && (z.previous<0 || z.previous==selection.previous)
+            && (z.down<0 || notes[z.down].down)
             && (z.up<0 || !notes[z.up].down) && selection.random>=z.lowRand && selection.random<z.highRand;
     };
     const bool pitchedAttack=trigger==Trigger::attack && cfg.mode!=1;
@@ -409,3 +430,4 @@ private:
  }
 };
 }
+

@@ -3,6 +3,7 @@
 #include <memory>
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <vector>
 #include <string>
 #include <sstream>
@@ -33,7 +34,7 @@ struct FrameRange {
     }
 };
 struct Region {
-    int sw=-1,down=-1,up=-1,group=0,offBy=0;
+    int sw=-1,down=-1,up=-1,previous=-1,swDomain=-1,group=0,offBy=0;
     double lowRand=0,highRand=1;
     bool fastOff=true;
     int length=1,position=1;
@@ -48,6 +49,9 @@ struct Region {
         return {first,std::max(first,limit)};
     }
 };
+// Independent explicitly declared switch ranges; indices are stable after parsing.
+struct SwitchDomain { int lo,hi,initial=-1; };
+constexpr int maxSwitchDomains=128;
 struct Bank {
     std::vector<Sample> samples;
     std::vector<Region> zones;
@@ -55,7 +59,9 @@ struct Bank {
     // SFZ sample opcode -> file opened. A recall can validate resident sources
     // on the loader thread without retaining decoded audio or copying the bank.
     std::shared_ptr<const std::map<string,string>> sourceFiles;
-    std::array<bool,128> switches{},sticky{};
+    std::array<bool,128> switches{},sticky{},legacySticky{};
+    std::vector<SwitchDomain> switchDomains;
+    int legacyInitial=-1;
     std::array<string,128> labels{};
     int initial=-1;
 };
@@ -65,12 +71,28 @@ inline int key(string s) {
     int d=s.at(1)=='#'?1:s[1]=='b'?-1:0;
     return int(i)+d+12*(1+std::stoi(s.substr(d?2:1)));
 }
+// Validate only switch opcodes here; legacy musical mapping keeps its own parser.
+inline int switchKey(const string& value) {
+    static const std::regex syntax(R"(([-+]?[0-9]+)|([A-Ga-g][#b]?-?[0-9]+))");
+    if(!std::regex_match(value,syntax))throw std::runtime_error("Invalid SFZ keyswitch note");
+    int n;
+    if(std::isalpha(static_cast<unsigned char>(value.front()))){
+        const auto accidental=value[1]=='#'?1:value[1]=='b'?-1:0;
+        const int octave=std::stoi(value.substr(accidental?2:1));
+        if(octave< -2||octave>10)throw std::runtime_error("Invalid SFZ keyswitch octave");
+        n=int(string("C D EF G A B").find(char(std::toupper(static_cast<unsigned char>(value.front())))))
+            +accidental+12*(octave+1);
+    }else n=std::stoi(value);
+    if(n< -1||n>127)throw std::runtime_error("Invalid SFZ keyswitch note");
+    return n;
+}
 // Parse inherited opcode sets. The caller supplies file access and decoding.
 template<class Read> Bank parse(string src,Read read) {
     Bank b;
     std::map<string,int> cache;
     using Set=std::map<string,string>;
     Set global,master,group,current;
+    std::array<bool,128> momentaryOutside{};
     string tag,path;
     auto finish=[&] {
         if(tag!="region") return;
@@ -88,16 +110,41 @@ template<class Read> Bank parse(string src,Read read) {
             throw std::runtime_error("Invalid region");
         z.group=get("group",0);z.offBy=get("off_by",0);
         z.fastOff=current["off_mode"]!="normal";
-        z.sw=note("sw_last",-1);z.down=note("sw_down",-1);z.up=note("sw_up",-1);
-        int start=note("sw_default",-1);
-        if(start>=0&&start<=127)b.initial=start;
-        for(int k:{z.sw,z.down,z.up}){
-            if(k< -1||k>127)throw std::runtime_error("Invalid SFZ keyswitch");
-            if(k<0)continue;
-            b.switches[k]=true;
-            if(k==z.sw)b.sticky[k]=true;
-            if(current.count("sw_label"))b.labels[k]=current["sw_label"];
+        auto swNote=[&](const string& op){return current.count(op)?switchKey(current.at(op)):-1;};
+        z.sw=swNote("sw_last");z.down=swNote("sw_down");z.up=swNote("sw_up");
+        z.previous=swNote("sw_previous");
+        const int start=swNote("sw_default"), low=swNote("sw_lokey"), high=swNote("sw_hikey");
+        const bool explicitRange=low>=0&&high>=0;
+        if((low>=0)!=(high>=0)|| (explicitRange&&low>high))
+            throw std::runtime_error("Invalid SFZ keyswitch range");
+        if(explicitRange){
+            if((z.sw>=0&&(z.sw<low||z.sw>high))||(start>=0&&(start<low||start>high)))
+                throw std::runtime_error("SFZ keyswitch outside range");
+            auto it=std::find_if(b.switchDomains.begin(),b.switchDomains.end(),[&](const SwitchDomain& d){
+                return d.lo==low&&d.hi==high;
+            });
+            if(it==b.switchDomains.end()){
+                if(b.switchDomains.size()>=maxSwitchDomains)throw std::runtime_error("Too many SFZ keyswitch ranges");
+                b.switchDomains.push_back({low,high,start});
+                z.swDomain=int(b.switchDomains.size())-1;
+            }else{
+                z.swDomain=int(it-b.switchDomains.begin());
+                if(start>=0)it->initial=start;
+            }
+            for(int k=low;k<=high;++k)b.switches[k]=b.sticky[k]=true;
+        }else{
+            // Compatibility: banks without bounds reserve the explicitly named controls.
+            if(start>=0)b.legacyInitial=start;
+            if(z.sw>=0)b.legacySticky[z.sw]=b.sticky[z.sw]=b.switches[z.sw]=true;
         }
+        if(start>=0)b.initial=start;
+        for(int k:{z.down,z.up}){
+            if(k<0)continue;
+            if(explicitRange)momentaryOutside[k]=true;
+            else b.switches[k]=true;
+        }
+        for(int k:{z.sw,z.down,z.up})
+            if(k>=0&&current.count("sw_label"))b.labels[k]=current["sw_label"];
         z.lowRand=num("lorand");z.highRand=current.count("hirand")?num("hirand"):1.;
         if(!(z.lowRand>=0&&z.highRand<=1&&z.lowRand<=z.highRand))throw std::runtime_error("Invalid SFZ random range");
         z.length=std::max(1,get("seq_length",1));
@@ -162,6 +209,14 @@ template<class Read> Bank parse(string src,Read read) {
         }
     }
     finish();
+    // With an explicit range, momentary conditions may refer to a playable
+    // note outside that range. Only standalone control notes are reserved.
+    for(int k=0;k<128;++k)if(momentaryOutside[k]&&!b.switches[k]){
+        const bool playable=std::any_of(b.zones.begin(),b.zones.end(),[&](const Region& z){
+            return k>=z.lo&&k<=z.hi;
+        });
+        if(!playable)b.switches[k]=true;
+    }
     if(b.zones.empty()) throw std::runtime_error("No SFZ regions");
     return b;
 }
@@ -184,3 +239,4 @@ inline Bank demo(int id) {
     return b;
 }
 }
+
