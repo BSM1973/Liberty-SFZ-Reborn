@@ -436,7 +436,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
     if(w.deltaY==0 || (statusOpen && statusPanel().contains(x,y)))return;
-    if(tab==7&&managerArea().contains(x,y)){if(switchEditing)return;refreshManager();managerPage=jlimit(0,managerPages()-1,managerPage+(w.deltaY<0?1:-1));repaint();return;}
+    if(tab==7&&managerArea().contains(x,y)){if(switchEditing||automationEditing)return;refreshManager();managerPage=jlimit(0,managerPages()-1,managerPage+(w.deltaY<0?1:-1));repaint();return;}
     if(masterGainHit(x,y)){masterWheel(w.deltaY,e.mods.isShiftDown());return;}
     layout();
     for(const auto& d:knobs)if(isMacro(d.id) && macroCell(d).contains(x,y)){

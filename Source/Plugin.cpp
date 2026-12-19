@@ -14,6 +14,7 @@
 #include "InputMonitor.h"
 #include "KeyboardSwitchState.h"
 #include "ArticulationManager.h"
+#include "ArticulationAutomation.h"
 #include "KeyswitchEditor.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
@@ -109,6 +110,8 @@ public:
  struct Recall {
     KeyswitchMapping switchMapping;
     SwitchNames switchNames;
+    ArticulationAutomation automation;
+    std::array<int,4> automationValues{};
     Pattern pattern;
     Mix mix;
     Settings settings;
@@ -152,6 +155,33 @@ public:
  KeyboardSwitchDisplay keyboardSwitchDisplay;
  ArticulationDisplay articulationDisplay;
  ArticulationQueue articulationQueue;
+ ArticulationAutomation automation;
+ ArticulationAutomationCursor automationCursor;
+ std::array<RangedAudioParameter*,4> automationParams{};
+ // GUI edits and bank replacement take both ui and callback locks.
+ bool editAutomation(int layer,int slot,ArticulationSlot target,bool remove=false){
+    ScopedTryLock audio(getCallbackLock());
+    if(!audio.isLocked()||status=="LOADING")return false;
+    return remove?automation.clear(layer,slot):automation.bind(rack,layer,slot,target);
+ }
+ bool configureAutomationCC(int layer,int cc){
+    ScopedTryLock audio(getCallbackLock());
+    return audio.isLocked()&&status!="LOADING"&&automation.configureCC(layer,cc);
+ }
+ bool previewAutomation(int layer,int slot){
+    if(status=="LOADING"||!ArticulationAutomation::validLayer(layer)||!ArticulationAutomation::validSlot(slot))return false;
+    const auto target=automation.layers[layer].slots[slot-1];
+    if(!ArticulationAutomation::exists(rack.part[layer].bank,target))return false;
+    return articulationQueue.push({articulationBankRevision[layer],layer,target.domain,target.note});
+ }
+ int hostAutomationValue(int layer)const{
+    const auto* param=automationParams[layer];
+    return roundToInt(param->convertFrom0to1(param->getValue()));
+ }
+ void setHostAutomationValue(int layer,int slot){
+    auto* param=automationParams[layer];
+    param->setValueNotifyingHost(param->convertTo0to1(float(slot)));
+ }
  KeyswitchMapping switchMapping;
  KeyswitchInput switchInput;
  SwitchNames switchNames;
@@ -394,6 +424,10 @@ public:
     for(int i=0;i<2;i++)addParameter(xy[i]=new AudioParameterFloat(
         ParameterID(i?"morphY":"morphX",1),i?"Morph Y":"Morph X",0.f,1.f,.5f));
     for(int i=GranularOn;i<Count;i++)addDial(i);
+    // Append new parameters: existing VST3 IDs and AU v1 ordering are unchanged.
+    for(int i=0;i<4;++i)addParameter(automationParams[i]=new AudioParameterInt(
+        ParameterID("articulationSlot"+String(i),2),"Articulation "+String::charToString(65+i),
+        0,ArticulationAutomation::count,0));
     engine.bank=demo(0);
  }
  ~Plugin() override {
@@ -682,9 +716,10 @@ public:
     if(!audio.isLocked())return false;
     const bool newPrimary=paths[0]!=wanted[0] || !banks[0].zones.empty();
     if(newPrimary || recall)resetSourceAudition();
-    bool changedBank=false;
+    bool changedBank=false;std::array<bool,4> changedLayers{};
     for(int i=0;i<4;i++)if(paths[i]!=wanted[i] || !banks[i].zones.empty()){
-        changedBank=true;switchNames[i]={};
+        changedBank=changedLayers[i]=true;switchNames[i]={};
+        automation.layers[i]={};automationCursor.forget(i);
         std::swap(rack.part[i].bank,banks[i]);++articulationBankRevision[i];
         if(!recall){rack.part[i].reset();rack.part[i].pedal(inputMonitor.pedalDown());}
     }
@@ -697,6 +732,7 @@ public:
         switchMapping={};
     }
     if(recall){
+        automation.restore(rack,recall->automation);automationCursor.forget();
         for(int n=0;n<128;++n)if(recall->switchMapping.target[n]!=n)
             switchMapping.assign(rack,n,recall->switchMapping.target[n]);
         switchNames={};
@@ -727,6 +763,7 @@ public:
     keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);
     repairing=false;recallPending=false;status="READY";
     if(recall)apply(*recall);
+    else for(int i=0;i<4;++i)if(changedLayers[i])setHostAutomationValue(i,0);
     return true;
  }
  void loadSet(Paths wanted,std::shared_ptr<Recall> recall,std::optional<Recovery> retry={},File folder={},int checkLayer=-1){
@@ -944,6 +981,7 @@ public:
     settings=state.settings;pattern=state.pattern;mix=state.mix;publish();
     for(int i=0;i<Count;i++)params[i]->setValueNotifyingHost(state.values[i]);
     for(int i=0;i<2;i++)xy[i]->setValueNotifyingHost(state.xy[i]);
+    for(int i=0;i<4;++i)setHostAutomationValue(i,state.automationValues[i]);
  }
  const String getName()const override{return "Liberty SFZ Reborn";}
  bool acceptsMidi()const override{return true;}
@@ -956,7 +994,7 @@ public:
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void prepareToPlay(double fs,int)override{
-    switchLearn.store(-1);articulationQueue.discard();player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
+    switchLearn.store(-1);automationCursor.forget();articulationQueue.discard();player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
     keys.reset();inputMonitor.clear();switchInput.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
     resetSourceAudition();
@@ -995,6 +1033,8 @@ public:
     }else if(m.isControllerOfType(121)){
         inputPedal(owner,false);pitch=0;wheel=0;
         for(auto& e:rack.part){e.bend=0;e.mod=0;e.pressure=0;}
+    }else if(m.isController()&&ArticulationAutomation::allowedCC(m.getControllerNumber())){
+        if(owner>=16||!automation.controller(rack,articulationBankRevision,m.getControllerNumber(),m.getControllerValue()))return false;
     }else if(m.isPitchWheel()){
         const auto bend=(m.getPitchWheelValue()-8192)/8192.;
         pitch=float(bend);for(auto& e:rack.part)e.bend=bend;
@@ -1032,6 +1072,10 @@ public:
     hostTempo.store(std::isfinite(bpm)&&bpm>0?roundToInt(jmin(999.,bpm)*10.):0);
     if(panic.exchange(false)){switchLearn.store(-1);articulationQueue.discard();resetSourceAudition();player.clear();rack.reset();keys.reset();inputMonitor.clear();switchInput.clear();}
     if(player.begin(rack,engine.sr,bpm,transport,ppq)){inputMonitor.clear();switchInput.clear();}
+    for(int i=0;i<4;++i){
+        const int slot=hostAutomationValue(i);
+        if(automationCursor.change(i,slot))automation.select(rack,articulationBankRevision,i,slot);
+    }
     ArticulationCommand command;
     for(int count=0;count<64&&articulationQueue.pop(command);++count)
         applyArticulationCommand(rack,articulationBankRevision,command);
@@ -1173,6 +1217,16 @@ public:
             auto* name=el->createNewChildElement("switchName");
             name->setAttribute("note",n);name->setAttribute("name",switchNames[i][n]);
         }
+        const auto& route=automation.layers[i];
+        if(route.cc!=-1)el->setAttribute("articulationCC",route.cc);
+        const int automated=hostAutomationValue(i);
+        if(automated!=0)el->setAttribute("articulationValue",automated);
+        for(int slot=1;slot<=ArticulationAutomation::count;++slot){
+            const auto target=route.slots[slot-1];
+            if(!target.valid())continue;
+            auto* entry=el->createNewChildElement("articulationSlot");
+            entry->setAttribute("slot",slot);entry->setAttribute("domain",target.domain);entry->setAttribute("note",target.note);
+        }
         el->setAttribute("low",ch.lo);el->setAttribute("high",ch.hi);
         el->setAttribute("db",double(ch.db));el->setAttribute("pan",double(ch.pan));el->setAttribute("cents",double(ch.cents));
         el->setAttribute("mute",int(ch.mute));el->setAttribute("solo",int(ch.solo));
@@ -1290,6 +1344,14 @@ public:
         for(auto* name:c->getChildIterator())if(name->hasTagName("switchName")){
             const int n=name->getIntAttribute("note",-1);
             if(KeyswitchMapping::valid(n))state->switchNames[index][n]=name->getStringAttribute("name").trim().substring(0,64);
+        }
+        state->automation.configureCC(index,c->getIntAttribute("articulationCC",-1));
+        state->automationValues[index]=jlimit(0,ArticulationAutomation::count,c->getIntAttribute("articulationValue",0));
+        for(auto* entry:c->getChildIterator())if(entry->hasTagName("articulationSlot")){
+            const int slot=entry->getIntAttribute("slot",0);
+            const int domain=entry->getIntAttribute("domain",-2),note=entry->getIntAttribute("note",-1);
+            if(ArticulationAutomation::validSlot(slot)&&domain>=-1&&domain<maxSwitchDomains&&note>=0&&note<128)
+                state->automation.layers[index].slots[slot-1]={domain,note};
         }
         auto& ch=state->mix.layer[index++];
         ch.lo=jlimit(0,127,c->getIntAttribute("low"));

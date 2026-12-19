@@ -7,7 +7,101 @@ bool managerCachedFrench=false;
 std::vector<int> managerRows;
 ArticulationLayerState managerState;
 String managerNotice;
-bool switchEditing=false;
+bool switchEditing=false,automationEditing=false;
+int automationSlot=1,automationLayer=0;
+ArticulationSlot automationTarget;
+std::uint32_t automationRevision=0;
+String automationNotice;
+static Box automationButton(){return {1130,310,283,43};}
+static Box automationSlotBox(int slot){
+    const int i=slot-1;
+    return {425+(i%4)*249,431+(i/4)*75,238,66};
+}
+void closeAutomation(){
+    if(!automationEditing)return;
+    automationEditing=false;automationNotice.clear();
+}
+void openAutomation(){
+    automationLayer=managerLayer;automationRevision=p.articulationBankRevision[managerLayer];
+    automationSlot=1;automationTarget={};automationNotice.clear();
+    const auto& entries=p.rack.part[managerLayer].bank.articulations;
+    if(managerFocus>=0&&size_t(managerFocus)<entries.size()){
+        const auto& a=entries[managerFocus];automationTarget={a.domain,a.select};
+    }
+    automationEditing=true;
+}
+String automationName(ArticulationSlot target)const{
+    if(!target.valid())return tr("Libre","Empty");
+    const auto& custom=p.switchNames[automationLayer][target.note];
+    if(custom.isNotEmpty())return custom;
+    for(const auto& a:p.rack.part[automationLayer].bank.articulations)
+        if(a.domain==target.domain&&a.select==target.note)return String::fromUTF8(articulationName(a,p.french).c_str());
+    return String::fromUTF8(midiNoteName(target.note).c_str());
+}
+void automationDraw(Graphics& g){
+    fill(g,managerArea(),back);
+    text(g,{425,254,750,44},tr("AUTOMATISATION DES ARTICULATIONS","ARTICULATION AUTOMATION"),25,white,true,true);
+    badge(g,{1220,254,193,44},tr("Retour","Back"));
+    text(g,{425,310,988,44},letter(automationLayer)+"  /  "+layerName(automationLayer),24,white,true,true);
+    text(g,{425,365,988,50},tr("Articulation à affecter : ","Articulation to assign: ")+
+         (automationTarget.valid()?automationName(automationTarget):tr("Aucune sélection","No selection")),21,cyan,true,true);
+    const auto& route=p.automation.layers[automationLayer];
+    for(int slot=1;slot<=ArticulationAutomation::count;++slot){
+        const auto b=automationSlotBox(slot);
+        const auto target=route.slots[slot-1];
+        fill(g,b,slot==automationSlot?Colour(0xff244357):Colour(0xff202c3b));
+        text(g,{b.getX()+8,b.getY()+3,b.getWidth()-16,25},"S"+String(slot),18,slot==automationSlot?cyan:white,true,true);
+        text(g,{b.getX()+8,b.getY()+29,b.getWidth()-16,30},automationName(target),18,target.valid()?white:Colour(0xff8493a5),false,true);
+    }
+    badge(g,{425,745,318,47},tr("Affecter la sélection","Assign selection"),automationTarget.valid(),19);
+    badge(g,{757,745,318,47},tr("Tester le slot","Try slot"),false,19);
+    badge(g,{1089,745,324,47},tr("Effacer le slot","Clear slot"),false,19);
+    text(g,{425,809,330,43},tr("Contrôleur MIDI (CC)","MIDI controller (CC)"),20,white,true,true);
+    badge(g,{760,809,65,43},"<");
+    badge(g,{835,809,218,43},route.cc<0?tr("Désactivé","Off"):"CC "+String(route.cc),route.cc>=0);
+    badge(g,{1063,809,65,43},">");
+    badge(g,{1140,809,273,43},tr("Désactiver CC","Disable CC"));
+    text(g,{425,864,988,42},tr("DAW : Articulation ","DAW: Articulation ")+letter(automationLayer)+
+         "  /  "+String(p.hostAutomationValue(automationLayer))+"  •  "+
+         tr("0 = neutre, 1–16 = slot (DAW ou valeur CC)","0 = neutral, 1–16 = slot (DAW or CC value)"),19,white,false,true);
+    text(g,{425,914,988,68},automationNotice.isNotEmpty()?automationNotice:
+         tr("Sélectionnez un slot, affectez une articulation, puis automatisez sa valeur dans le DAW.",
+            "Select a slot, assign an articulation, then automate its value in your DAW."),19,cyan,false,true);
+}
+void automationMouse(Point<int> pt){
+    if(Box(1220,254,193,44).contains(pt)){closeAutomation();repaint();return;}
+    if(p.status=="LOADING"||automationRevision!=p.articulationBankRevision[automationLayer]){closeAutomation();repaint();return;}
+    for(int slot=1;slot<=ArticulationAutomation::count;++slot)
+        if(automationSlotBox(slot).contains(pt)){automationSlot=slot;automationNotice.clear();repaint();return;}
+    if(Box(425,745,318,47).contains(pt)){
+        automationNotice=p.editAutomation(automationLayer,automationSlot,automationTarget)?
+            tr("Articulation affectée au slot.","Articulation assigned to slot."):
+            tr("Affectation indisponible : sélection persistante requise ou moteur occupé.","Assignment unavailable: persistent selection required or engine busy.");
+    }else if(Box(757,745,318,47).contains(pt)){
+        automationNotice=p.previewAutomation(automationLayer,automationSlot)?tr("Sélection envoyée.","Selection sent."):tr("Slot vide ou moteur occupé.","Empty slot or engine busy.");
+    }else if(Box(1089,745,324,47).contains(pt)){
+        automationNotice=p.editAutomation(automationLayer,automationSlot,{},true)?tr("Slot effacé.","Slot cleared."):tr("Moteur occupé.","Engine busy.");
+    }else if(Box(760,809,65,43).contains(pt)||Box(1063,809,65,43).contains(pt)||Box(1140,809,273,43).contains(pt)){
+        const bool disable=Box(1140,809,273,43).contains(pt);
+        const auto& route=p.automation.layers[automationLayer];
+        const int direction=Box(760,809,65,43).contains(pt)?-1:1;
+        int next=-1;
+        if(!disable){
+            int cc=route.cc<0?(direction>0?19:120):route.cc;
+            auto available=[&](int value){
+                if(!ArticulationAutomation::allowedCC(value))return false;
+                for(int i=0;i<4;++i)if(i!=automationLayer&&p.automation.layers[i].cc==value)return false;
+                return true;
+            };
+            do{cc+=direction;}while(cc>=20&&cc<=119&&!available(cc));
+            if(available(cc))next=cc;
+        }
+        automationNotice=p.configureAutomationCC(automationLayer,next)?
+            tr("Contrôleur actualisé.","Controller updated."):
+            tr("CC déjà utilisé par une autre couche ou moteur occupé.","CC already used by another layer or engine busy.");
+    }
+    repaint();
+}
 int switchEditNote=-1,switchEditLayer=-1;
 std::uint32_t switchEditRevision=0;
 TextEditor switchNoteField,switchNameField;
@@ -21,6 +115,7 @@ void layoutSwitchFields(){
     for(auto* field:{&switchNoteField,&switchNameField})field->setFont(Font(FontOptions(24*scale())));
 }
 void closeSwitchEditor(){
+    closeAutomation();
     if(!switchEditing)return;
     switchEditing=false;p.switchLearn.store(-1);
     switchNoteField.setVisible(false);switchNameField.setVisible(false);
@@ -36,6 +131,7 @@ void openSwitchEditor(int note){
     layoutSwitchFields();switchNoteField.setVisible(true);switchNameField.setVisible(true);
 }
 void syncSwitchEditor(){
+    if(automationEditing&&(tab!=7||p.status=="LOADING"||automationRevision!=p.articulationBankRevision[automationLayer]))closeAutomation();
     if(!switchEditing)return;
     if(tab!=7||p.status=="LOADING"||switchEditRevision!=p.articulationBankRevision[switchEditLayer]){
         closeSwitchEditor();return;
@@ -156,6 +252,7 @@ String managerStatus(const Articulation& a)const{
 }
 void managerDraw(Graphics& g){
     if(switchEditing){switchEditorDraw(g);return;}
+    if(automationEditing){automationDraw(g);return;}
     refreshManager();
     p.articulationDisplay.read(managerLayer,managerState);
     const auto& bank=p.rack.part[managerLayer].bank;
@@ -163,7 +260,8 @@ void managerDraw(Graphics& g){
     text(g,{425,254,750,44},tr("GESTIONNAIRE D’ARTICULATIONS","ARTICULATION MANAGER"),25,white,true,true);
     badge(g,{1220,254,193,44},tr("Retour","Back"));
     for(int i=0;i<4;++i)badge(g,{425+i*70,310,64,43},letter(i),managerLayer==i);
-    text(g,{720,310,693,43},layerName(managerLayer),23,white,true,true);
+    text(g,{720,310,400,43},layerName(managerLayer),23,white,true,true);
+    badge(g,automationButton(),tr("Automatisation","Automation"),false,19);
     badge(g,{425,365,160,40},tr("Toutes","All"),managerFilter==0);
     badge(g,{591,365,160,40},"Keyswitches",managerFilter==1);
     badge(g,{757,365,180,40},tr("Conditions","Conditions"),managerFilter==2);
@@ -211,7 +309,9 @@ void managerDraw(Graphics& g){
 void managerMouse(int x,int y){
     const Point<int> pt(x,y);
     if(switchEditing){switchEditorMouse(pt);return;}
+    if(automationEditing){automationMouse(pt);return;}
     refreshManager();
+    if(automationButton().contains(pt)&&p.status!="LOADING"){openAutomation();repaint();return;}
     if(Box(1223,945,190,43).contains(pt)&&managerFocus>=0){
         const auto& a=p.rack.part[managerLayer].bank.articulations[managerFocus];
         if(a.select>=0&&p.status!="LOADING"){openSwitchEditor(a.select);repaint();return;}

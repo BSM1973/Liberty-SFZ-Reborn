@@ -42,6 +42,26 @@ bool EditorTest::articulationPanel(const File& previews){
     midi.addEvent(MidiMessage::noteOff(10,12),0);render();
     UI_EXPECT(p.articulationDisplay.read(0,a)&&a.selected(p.engine.bank.articulations[0]));
     UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[0]));
+    // Bind one persistent articulation to a layer-specific automation slot.
+    click({1300,editor.managerRow(1).getCentreY()});render();
+    click(editor.automationButton().getCentre());UI_EXPECT(editor.automationEditing);
+    click(editor.automationSlotBox(4).getCentre());click({580,768});
+    UI_EXPECT(p.automation.layers[1].slots[3].note==14);
+    click({1090,830});UI_EXPECT(p.automation.layers[1].cc==20);
+    UI_EXPECT(screenshot(editor,previews,"09-Articulation-Automation-FR"));
+    midi.addEvent(MidiMessage::noteOn(10,12,juce::uint8(99)),0);render();
+    midi.addEvent(MidiMessage::noteOff(10,12),0);render();
+    midi.addEvent(MidiMessage::controllerEvent(10,20,4),64);render();
+    UI_EXPECT(p.articulationDisplay.read(0,a)&&a.selected(p.engine.bank.articulations[0]));
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[1]));
+    UI_EXPECT(!p.engine.notes[14].down&&!p.rack.part[1].notes[14].down);
+    p.setHostAutomationValue(1,4);render();
+    midi.addEvent(MidiMessage::noteOn(10,12,juce::uint8(99)),0);render();
+    midi.addEvent(MidiMessage::noteOff(10,12),0);render();
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[0]));
+    p.setHostAutomationValue(1,0);render();p.setHostAutomationValue(1,4);render();
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[1]));
+    click({1300,275});UI_EXPECT(!editor.automationEditing&&editor.tab==7);
     // Edit the selected layer's persistent note, without changing its SFZ.
     click({1300,editor.managerRow(1).getCentreY()});render();
     click({1300,965});UI_EXPECT(editor.switchEditing&&editor.switchEditNote==14);
