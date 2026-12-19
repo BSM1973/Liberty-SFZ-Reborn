@@ -418,7 +418,10 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(info=="Invalid session")info=tr("Session invalide","Invalid session");
     if(bank.stream)info+="    /    STREAM    GAPS (frames) "+String(bank.stream->misses.load())+"    ERR "+String(bank.stream->errors.load());
     int sw=p.currentSwitch.load();
-    if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
+    if(!bank.articulations.empty()){
+        info+="    /    "+tr("Articulations : ","Articulations: ")+String(int(bank.articulations.size()));
+        if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.selectionLabel(sw).c_str());
+    }else if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
     text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+info,17,cyan,false,true);
     drawMaster(g);
     library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
@@ -575,3 +578,4 @@ public:
  }
  ~Editor()override{stopTimer();search.removeMouseListener(&statusSearchClick);finish();stopPreview();}
 };
+

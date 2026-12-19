@@ -8,6 +8,7 @@
 #include <string>
 #include <sstream>
 #include <map>
+#include <tuple>
 #include <regex>
 #include <stdexcept>
 namespace reborn {
@@ -35,6 +36,7 @@ struct FrameRange {
 };
 struct Region {
     int sw=-1,down=-1,up=-1,previous=-1,swDomain=-1,group=0,offBy=0;
+    int articulationIndex=-1;
     double lowRand=0,highRand=1;
     bool fastOff=true;
     int length=1,position=1;
@@ -52,6 +54,36 @@ struct Region {
 // Independent explicitly declared switch ranges; indices are stable after parsing.
 struct SwitchDomain { int lo,hi,initial=-1; };
 constexpr int maxSwitchDomains=128;
+// Metadata describes the actual conjunction of SFZ conditions, never guessed
+// from a sample filename. Built once by the loader, not by the audio callback.
+struct Articulation {
+    int domain=-1,select=-1,down=-1,up=-1,previous=-1;
+    bool defaultLatch=false;
+    int regions=0,attacks=0,keyUps=0,releases=0;
+    int lowKey=128,highKey=-1;
+    std::vector<string> labels; // All distinct author-provided labels, in source order.
+    bool hasConflictingLabels() const { return labels.size()>1; }
+};
+inline string midiNoteName(int note){
+    static constexpr const char* names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+    if(note<0||note>127)return {};
+    return string(names[note%12])+std::to_string(note/12-1);
+}
+inline string articulationName(const Articulation& a,bool french=true){
+    if(a.labels.size()==1)return a.labels.front();
+    string result;
+    auto append=[&](const char* description,int note){
+        if(note<0)return;
+        if(!result.empty())result+=" / ";
+        result+=description;
+        result+=midiNoteName(note)+" ("+std::to_string(note)+")";
+    };
+    append("KS ",a.select);
+    append(french?"Maintenir ":"Hold ",a.down);
+    append(french?u8"Rel\u00e2ch\u00e9e ":"Up ",a.up);
+    append(french?u8"Apr\u00e8s ":"After ",a.previous);
+    return result;
+}
 struct Bank {
     std::vector<Sample> samples;
     std::vector<Region> zones;
@@ -61,9 +93,16 @@ struct Bank {
     std::shared_ptr<const std::map<string,string>> sourceFiles;
     std::array<bool,128> switches{},sticky{},legacySticky{};
     std::vector<SwitchDomain> switchDomains;
+    std::vector<Articulation> articulations;
     int legacyInitial=-1;
-    std::array<string,128> labels{};
+    std::array<string,128> labels{},selectionLabels{};
     int initial=-1;
+    // The existing status bar can identify a persistent key only when all
+    // matching metadata agree. Ambiguous selections use the note name.
+    string selectionLabel(int note) const {
+        if(note<0||note>127)return {};
+        return selectionLabels[note].empty()?midiNoteName(note):selectionLabels[note];
+    }
 };
 inline int key(string s) {
     auto i=string("C D EF G A B").find(char(std::toupper((unsigned char)s.at(0))));
@@ -93,6 +132,8 @@ template<class Read> Bank parse(string src,Read read) {
     using Set=std::map<string,string>;
     Set global,master,group,current;
     std::array<bool,128> momentaryOutside{};
+    using ArticulationKey=std::tuple<int,int,int,int,int>;
+    std::map<ArticulationKey,int> articulationIndices;
     string tag,path;
     auto finish=[&] {
         if(tag!="region") return;
@@ -177,6 +218,33 @@ template<class Read> Bank parse(string src,Read read) {
             b.samples.push_back(std::move(sample));
         }
         z.sample=cache.at(file);
+        if(z.sw>=0||z.down>=0||z.up>=0||z.previous>=0){
+            // A domain only affects persistent selections. Identical momentary
+            // or previous-note conditions in different groups remain one item.
+            const int domain=z.sw>=0?z.swDomain:-1;
+            const ArticulationKey k{domain,z.sw,z.down,z.up,z.previous};
+            auto [it,inserted]=articulationIndices.emplace(k,int(b.articulations.size()));
+            if(inserted){
+                Articulation a;
+                a.domain=domain;a.select=z.sw;a.down=z.down;a.up=z.up;a.previous=z.previous;
+                b.articulations.push_back(std::move(a));
+            }
+            z.articulationIndex=it->second;
+            auto& a=b.articulations[z.articulationIndex];
+            ++a.regions;
+            if(z.trigger==Trigger::attack)++a.attacks;
+            else if(z.trigger==Trigger::keyUp)++a.keyUps;
+            else ++a.releases;
+            const int playableLow=std::max(z.lo,0),playableHigh=std::min(z.hi,127);
+            if(playableLow<=playableHigh){
+                a.lowKey=std::min(a.lowKey,playableLow);
+                a.highKey=std::max(a.highKey,playableHigh);
+            }
+            const auto label=current.find("sw_label");
+            if(label!=current.end()&&!label->second.empty()&&
+               std::find(a.labels.begin(),a.labels.end(),label->second)==a.labels.end())
+                a.labels.push_back(label->second);
+        }
         b.zones.push_back(z);
     };
     src=std::regex_replace(src,std::regex("//[^\\n]*"),"");
@@ -217,6 +285,16 @@ template<class Read> Bank parse(string src,Read read) {
         });
         if(!playable)b.switches[k]=true;
     }
+    std::array<bool,128> ambiguous{};
+    for(auto& a:b.articulations)if(a.select>=0){
+        const int initial=a.domain>=0?b.switchDomains[a.domain].initial:b.legacyInitial;
+        a.defaultLatch=a.select==initial;
+        auto& label=b.selectionLabels[a.select];
+        if(a.labels.size()!=1)ambiguous[a.select]=true;
+        else if(label.empty())label=a.labels.front();
+        else if(label!=a.labels.front())ambiguous[a.select]=true;
+    }
+    for(int k=0;k<128;++k)if(ambiguous[k])b.selectionLabels[k].clear();
     if(b.zones.empty()) throw std::runtime_error("No SFZ regions");
     return b;
 }
