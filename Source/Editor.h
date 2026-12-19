@@ -463,6 +463,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         auto a=p.params[d.id];a->beginChangeGesture();set(d.id,a->convertFrom0to1(jlimit(0.f,1.f,a->getValue()+w.deltaY*.1f)));a->endChangeGesture();
     }
  }
+ void mouseMove(const MouseEvent& e)override{
+    const int next=hit(int(e.x/scale()),int(e.y/scale()));
+    if(next!=keyboardHover){keyboardHover=next;repaint();}
+ }
+ void mouseExit(const MouseEvent&)override{if(keyboardHover>=0){keyboardHover=-1;repaint();}}
  void mouseDown(const MouseEvent& e)override{
     ScopedLock guard(p.ui);syncPreview();syncRegionFinder();
     int x=int(e.x/scale()),y=int(e.y/scale());
@@ -494,7 +499,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         repaint();return;
     }
     if(libraryMouse(x,y))return;
-    if(at(1686,1133,106,38)){oct=jlimit(-1,7,oct+(x<1723?-1:x>1754?1:0));repaint();return;}
+    if(at(1686,1133,106,38)){oct=jlimit(-1,7,oct+(x<1723?-1:x>1754?1:0));keyboardHover=-1;repaint();return;}
     if(at(44,1083,66,108)){drag=-2;mouseDrag(e);return;}
     if(at(120,1083,66,108)){drag=-3;mouseDrag(e);return;}
     if(pianoBounds().contains(x,y)){drag=-4;mouseDrag(e);return;}
@@ -535,7 +540,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }else if(drag==-2)p.pitch=jlimit(-1.f,1.f,(1126-y)/26);
     else if(drag==-3)p.wheel=jlimit(0.f,1.f,(1152-y)/52);
     else if(drag==-4){
-        const int n=hit(int(x),int(y));if(n==note)return;
+        const int n=hit(int(x),int(y));keyboardHover=n;if(n==note)return;
         const float velocity=jlimit(.12f,1.f,(y-1060)/125);
         if(s.legato && n>=0 && note>=0){
             p.keys.noteOn(mouseChannel,n,velocity);

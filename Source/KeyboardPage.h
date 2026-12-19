@@ -48,16 +48,70 @@ void syncPreview(){
     if(afterBlock.note!=preview)stopPreview();
 }
 
+// The keyboard keeps the faceplate geometry and the existing MIDI event path.
+struct KeyboardLegend {
+    bool reserved=false;
+    std::uint8_t roles=0;
+    String label;
+};
+KeyboardLegend keyboardLegend(int n)const{
+    KeyboardLegend result;
+    if(n<0||n>127)return result;
+    bool ambiguous=false;
+    for(const auto& part:p.rack.part){
+        const auto& bank=part.bank;
+        result.reserved|=bank.switches[n];
+        const auto roles=bank.keyboardRoles[n];
+        result.roles|=roles;
+        if(!roles)continue;
+        const auto& name=bank.keyboardLabels[n];
+        if(name.empty())ambiguous=true;
+        else{
+            const auto next=String::fromUTF8(name.c_str());
+            if(result.label.isEmpty())result.label=next;
+            else if(result.label!=next)ambiguous=true;
+        }
+    }
+    if((result.reserved||result.roles)&&(ambiguous||result.label.isEmpty()))result.label=String::fromUTF8(midiNoteName(n).c_str());
+    return result;
+}
+int keyboardHover=-1;
+KeyboardSwitchState keyboardState;
+static Colour switchIdle(){return Colour(0xffd9ab66);}
+static Colour switchActive(){return Colour(0xff78e6f4);}
+static Colour switchMomentary(){return Colour(0xffb19cff);}
+static Colour switchGap(){return Colour(0xff657184);}
+String keyboardDetail(int n,const KeyboardLegend& info)const{
+    String result=String::fromUTF8(midiNoteName(n).c_str())+" ("+String(n)+")";
+    if(!info.roles)return result+"  /  "+tr("Commande non assignée","Unassigned switch");
+    if(info.roles&keyboardPersistent)result+="  /  KS";
+    if(info.roles&(keyboardDown|keyboardUp))result+="  /  "+tr("Momentané","Momentary");
+    if(info.roles&keyboardPrevious)result+="  /  "+tr("Note précédente","Previous note");
+    if(!info.reserved)result+="  /  "+tr("Non réservée","Non-reserved");
+    for(int i=0;i<4;++i){
+        const auto& bank=p.rack.part[i].bank;
+        if(!bank.keyboardRoles[n])continue;
+        const auto& name=bank.keyboardLabels[n];
+        if(name.empty())continue;
+        result+="  /  "+letter(i)+": "+String::fromUTF8(name.c_str());
+    }
+    return result;
+}
 void keyboard(Graphics& g){
+    p.keyboardSwitchDisplay.read(keyboardState);
     const int base=(oct+1)*12;
+    bool hasControls=false;
+    for(const auto& part:p.rack.part)
+        hasControls|=!part.bank.articulations.empty()||!part.bank.switchDomains.empty();
     for(int i=0;i<keyCount;++i){
         const int n=base+i;
         const auto b=keyBox(i);
         const bool valid=n<128,black=MidiMessage::isMidiNoteBlack(i);
         const auto state=valid?p.inputMonitor.state(n):InputMonitor::State::off;
-        const bool articulation=valid&&p.engine.bank.switches[n];
+        const auto legend=keyboardLegend(n);
+        const bool marked=legend.reserved||legend.roles!=0;
         const bool labelC=oct!=2 && i%12==0;
-        if(valid && state==InputMonitor::State::off && !articulation && !labelC)continue;
+        if(valid && state==InputMonitor::State::off && !marked && !labelC)continue;
         Graphics::ScopedSaveState save(g);
         if(!black){
             // Preserve the raised black keys and their shadows above the white key.
@@ -67,17 +121,55 @@ void keyboard(Graphics& g){
                     g.excludeClipRegion(keyBox(near).expanded(2,3));
             }
         }
-        if(labelC){
+        if(labelC && !marked){
             const auto label=b.withTrimmedTop(74).withHeight(23).reduced(9,0);
             fill(g,label,Colour(0xffd5deeb));
             if(valid)text(g,label,"C"+String(n/12-1),17,back);
         }
-        if(!valid || state!=InputMonitor::State::off){
-            Colour ink=valid?(state==InputMonitor::State::held?cyan:violet):back;
-            g.setColour(ink.withAlpha(valid?.64f:.78f));
+        const bool selected=keyboardState.isSelected(n);
+        const bool held=keyboardState.isHeld(n);
+        Colour ink=selected?switchActive():held?switchMomentary():
+            !legend.roles?switchGap():(legend.roles&keyboardPersistent)?switchIdle():switchMomentary();
+        if(legend.reserved){
+            // Control notes do not acquire a pedal-sustained highlight.
+            g.setColour(ink.withAlpha(selected||held?.82f:state==InputMonitor::State::held?.62f:.42f));
+            g.fillRoundedRectangle(b.toFloat(),4.f);
+        }else if(!valid || state!=InputMonitor::State::off){
+            Colour noteInk=valid?(state==InputMonitor::State::held?cyan:violet):back;
+            g.setColour(noteInk.withAlpha(valid?.64f:.78f));
             g.fillRoundedRectangle(b.toFloat(),4.f);
         }
-        if(articulation)fill(g,{b.getX()+4,b.getY()+3,b.getWidth()-8,9},p.currentSwitch.load()==n?cyan:violet);
+        if(marked){
+            // The marker is independent of the face colour, so black keys,
+            // white keys and playable conditional notes remain distinguishable.
+            const auto marker=Box(b.getX()+4,b.getY()+3,b.getWidth()-8,8);
+            fill(g,marker,ink);
+            const auto label=Box(b.getX()+3,b.getBottom()-(black?20:26),b.getWidth()-6,black?17:22);
+            g.setColour(Colour(0xff15202d));g.fillRoundedRectangle(label.toFloat(),3.f);
+            String name=legend.label;
+            const auto font=Font(FontOptions(black?13.f:16.f,Font::bold));
+            g.setFont(font);g.setColour(ink);
+            // Long names are visible in the hover readout, not squeezed into tiny keys.
+            if(name.length()>(black?5:9))name=String::fromUTF8(midiNoteName(n).c_str());
+            g.drawFittedText(name,label.reduced(2,0),Justification::centred,1,.85f);
+        }
+    }
+    if(hasControls){
+        const Box detail(350,1046,970,30);
+        fill(g,detail,back);
+        const auto hover=keyboardLegend(keyboardHover);
+        if(keyboardHover>=base && keyboardHover<base+keyCount && (hover.reserved||hover.roles)){
+            text(g,detail.reduced(5,0),keyboardDetail(keyboardHover,hover),17,white,true,true);
+        }else{
+            auto legendItem=[&](int x,int width,Colour c,String label){
+                fill(g,{x,1055,12,12},c);
+                text(g,{x+18,1046,width-18,30},label,17,white,false,true);
+            };
+            legendItem(358,200,switchIdle(),tr("Keyswitch","Keyswitch"));
+            legendItem(558,215,switchActive(),tr("Sélection","Selected"));
+            legendItem(773,265,switchMomentary(),tr("Condition / maintien","Condition / held"));
+            legendItem(1038,280,switchGap(),tr("Non assignée","Unassigned"));
+        }
     }
     if(oct!=2){fill(g,{1723,1134,29,34},back);text(g,{1723,1134,29,34},String(oct),21,white);}
     if(p.inputMonitor.pedalDown())

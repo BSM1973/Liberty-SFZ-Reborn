@@ -12,6 +12,7 @@
 #include "Audition.h"
 #include "MidiTools.h"
 #include "InputMonitor.h"
+#include "KeyboardSwitchState.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
 #include "OutputMeter.h"
@@ -143,6 +144,7 @@ public:
  MidiKeyboardState keys; // Input queue for the on-screen keyboard and preview only.
  MidiBuffer panelMidi;
  InputMonitor inputMonitor;
+ KeyboardSwitchDisplay keyboardSwitchDisplay;
  StringArray library=defaultLibrary(),favs;
  int selected=0;
  std::uint64_t waveformRevision=0,libraryRevision=0;
@@ -669,6 +671,7 @@ public:
     if(newPrimary||recall){
         currentSwitch=engine.articulation;publishPlayhead();
     }
+    keyboardSwitchDisplay.publish(rack);
     repairing=false;recallPending=false;status="READY";
     if(recall)apply(*recall);
     return true;
@@ -906,12 +909,13 @@ public:
     resetSourceAudition();
     requestedSource.store(0);
     ioStatus.prepare(fs);
+    keyboardSwitchDisplay.publish(rack);
     publishPlayhead();
  }
  void releaseResources()override{
     requestedSource.store(sourceUnavailable);resetSourceAudition();
     ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();
-    inputMonitor.clear();inputMonitor.publishPreview();publishPlayhead();
+    inputMonitor.clear();inputMonitor.publishPreview();keyboardSwitchDisplay.publish(rack);publishPlayhead();
  }
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
@@ -1007,6 +1011,7 @@ public:
         lastAudioFrame=outputMeter.push(left,right,n);
     }
     ioStatus.finishBlock(n,lastMidiFrame,lastAudioFrame);
+    keyboardSwitchDisplay.publish(rack);
     publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;midi.clear();
  }
  static bool writePresetFile(const File& file,const MemoryBlock& block){
@@ -1305,3 +1310,4 @@ public:
 AudioProcessorEditor* Plugin::createEditor(){return new Editor(*this);}
 }
 AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new reborn::Plugin();}
+

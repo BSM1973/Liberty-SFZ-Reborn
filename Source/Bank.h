@@ -9,6 +9,7 @@
 #include <sstream>
 #include <map>
 #include <tuple>
+#include <bitset>
 #include <regex>
 #include <stdexcept>
 namespace reborn {
@@ -52,7 +53,8 @@ struct Region {
     }
 };
 // Independent explicitly declared switch ranges; indices are stable after parsing.
-struct SwitchDomain { int lo,hi,initial=-1; };
+struct SwitchDomain { int lo,hi,initial=-1; std::bitset<128> assigned{}; };
+enum KeyboardRole : std::uint8_t { keyboardPersistent=1,keyboardDown=2,keyboardUp=4,keyboardPrevious=8 };
 constexpr int maxSwitchDomains=128;
 // Metadata describes the actual conjunction of SFZ conditions, never guessed
 // from a sample filename. Built once by the loader, not by the audio callback.
@@ -95,7 +97,8 @@ struct Bank {
     std::vector<SwitchDomain> switchDomains;
     std::vector<Articulation> articulations;
     int legacyInitial=-1;
-    std::array<string,128> labels{},selectionLabels{};
+    std::array<string,128> labels{},selectionLabels{},keyboardLabels{};
+    std::array<std::uint8_t,128> keyboardRoles{};
     int initial=-1;
     // The existing status bar can identify a persistent key only when all
     // matching metadata agree. Ambiguous selections use the note name.
@@ -295,6 +298,22 @@ template<class Read> Bank parse(string src,Read read) {
         else if(label!=a.labels.front())ambiguous[a.select]=true;
     }
     for(int k=0;k<128;++k)if(ambiguous[k])b.selectionLabels[k].clear();
+    // Build the immutable keyboard legend once, off the audio thread.
+    std::array<bool,128> keyboardAmbiguous{};
+    for(const auto& a:b.articulations){
+        if(a.select>=0&&a.domain>=0)b.switchDomains[a.domain].assigned.set(a.select);
+        auto mark=[&](int note,KeyboardRole role){
+            if(note<0)return;
+            b.keyboardRoles[note]|=role;
+            auto& label=b.keyboardLabels[note];
+            if(a.labels.size()!=1)keyboardAmbiguous[note]=true;
+            else if(label.empty())label=a.labels.front();
+            else if(label!=a.labels.front())keyboardAmbiguous[note]=true;
+        };
+        mark(a.select,keyboardPersistent);mark(a.down,keyboardDown);
+        mark(a.up,keyboardUp);mark(a.previous,keyboardPrevious);
+    }
+    for(int k=0;k<128;++k)if(keyboardAmbiguous[k])b.keyboardLabels[k].clear();
     if(b.zones.empty()) throw std::runtime_error("No SFZ regions");
     return b;
 }

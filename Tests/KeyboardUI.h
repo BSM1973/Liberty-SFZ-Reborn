@@ -150,6 +150,45 @@ bool EditorTest::keyboardPanel(const File& previews) {
     }
     click({501,683});render();
     UI_EXPECT(editor.preview<0);
+    // Visual keyswitch regression: exercise real mouse and MIDI paths with
+    // an authored SFZ, a gap, a black key and two independent layers.
+    p.player.clear();p.keys.reset();p.inputMonitor.clear();
+    auto sample=[](string){Sample s;s.l.assign(4096,.2f);return s;};
+    p.engine.bank=parse("<global> sw_lokey=36 sw_hikey=40 sw_default=36 "
+                        "<region> key=60 sw_last=36 sw_label=Soft sample=a "
+                        "<region> key=60 sw_last=38 sw_label=Bright sample=b "
+                        "<region> key=60 sw_last=39 sw_label=Marcato sample=c "
+                        "<region> key=61 sw_down=60 sw_label=Hold sample=d",sample);
+    p.rack.part[1].bank=parse("<global> sw_default=48 "
+                             "<region> key=64 sw_last=48 sw_label=Layer B sample=e",sample);
+    p.rack.reset();render();
+    const auto keyMarker=[&](int n){
+        const auto bounds=editor.keyBox(n-36);
+        return pixel(snapshot(),bounds.getCentreX(),bounds.getY()+6);
+    };
+    UI_EXPECT(distance(keyMarker(36),editor.switchActive())<5);
+    UI_EXPECT(distance(keyMarker(48),editor.switchActive())<5);
+    UI_EXPECT(distance(keyMarker(37),editor.switchGap())<5);
+    UI_EXPECT(distance(keyMarker(39),editor.switchIdle())<5);
+    UI_EXPECT(editor.keyboardLegend(38).label=="Bright"&&editor.keyboardLegend(37).roles==0);
+    UI_EXPECT(editor.keyboardLegend(60).roles&keyboardDown);
+    UI_EXPECT(!editor.keyboardLegend(60).reserved);
+    click({editor.keyBox(2).getCentreX(),1165});render();
+    UI_EXPECT(p.currentSwitch==38&&distance(keyMarker(38),editor.switchActive())<5);
+    UI_EXPECT(distance(keyMarker(36),editor.switchIdle())<5&&distance(keyMarker(48),editor.switchActive())<5);
+    send(MidiMessage::noteOn(10,39,juce::uint8(99)));send(MidiMessage::noteOff(10,39));
+    UI_EXPECT(p.currentSwitch==39&&distance(keyMarker(39),editor.switchActive())<5);
+    UI_EXPECT(editor.keyboardDetail(39,editor.keyboardLegend(39)).contains("Marcato"));
+    send(MidiMessage::controllerEvent(10,64,127));
+    send(MidiMessage::noteOn(10,60,juce::uint8(99)));snapshot();UI_EXPECT(editor.keyboardState.isHeld(60));
+    send(MidiMessage::noteOff(10,60));snapshot();UI_EXPECT(!editor.keyboardState.isHeld(60));
+    send(MidiMessage::controllerEvent(10,64,0));
+    click({1600,177});UI_EXPECT(p.french);
+    UI_EXPECT(screenshot(editor,previews,"03-Keyswitch-Clavier"));
+    send(MidiMessage::allSoundOff(10));
+    UI_EXPECT(distance(keyMarker(36),editor.switchActive())<5);
+    UI_EXPECT(distance(keyMarker(39),editor.switchIdle())<5);
     return true;
 }
 }
+
