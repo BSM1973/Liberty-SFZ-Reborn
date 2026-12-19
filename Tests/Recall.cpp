@@ -328,6 +328,36 @@ int main(int argc,char** argv){
             CHECK(p.engine.domainSelection[0]==15&&p.engine.domainSelection[1]==15&&!p.engine.notes[14].down);
             CHECK(p.removeAutomationTarget(0,4,0)&&p.automation.layers[0].targetCount(4)==1);
             CHECK(p.automation.layers[0].slots[3].domain==1);
+            // Old single-target state remains readable. Malformed or repeated
+            // rows invalidate only their slot, without poisoning other routes.
+            for(int scenario=0;scenario<4;++scenario){
+                auto xml=AudioProcessor::getXmlFromBinary(session.getData(),int(session.getSize()));
+                CHECK(xml!=nullptr);
+                auto* layer=xml->getChildByName("layer");CHECK(layer!=nullptr);
+                auto* slot=layer->getChildByName("articulationSlot");CHECK(slot!=nullptr);
+                auto* other=layer->createNewChildElement("articulationSlot");
+                other->setAttribute("slot",5);other->setAttribute("domain",0);other->setAttribute("note",12);
+                if(scenario==0)slot->deleteAllChildElements(); // v0.10.5–7
+                if(scenario==1){
+                    auto* extra=slot->getChildByName("additional");CHECK(extra!=nullptr);
+                    extra->setAttribute("note","14junk");
+                }
+                if(scenario==2){
+                    auto* duplicate=layer->createNewChildElement("articulationSlot");
+                    duplicate->setAttribute("slot",4);duplicate->setAttribute("domain",1);duplicate->setAttribute("note",18);
+                }
+                if(scenario==3){
+                    slot->setAttribute("domain","junk");
+                    layer->setAttribute("articulationValue","4junk");
+                }
+                MemoryBlock altered;AudioProcessor::copyXmlToBinary(*xml,altered);
+                p.setStateInformation(altered.getData(),int(altered.getSize()));CHECK(waitLoad(p));
+                CHECK(p.automation.layers[0].targetCount(4)==(scenario==0?1:0));
+                CHECK(p.automation.layers[0].targetCount(5)==1&&p.automation.layers[0].cc==24);
+                if(scenario==3)CHECK(p.hostAutomationValue(0)==0);
+                p.processBlock(audio,midi);
+                if(scenario!=0)CHECK(p.engine.domainSelection[0]==0&&p.engine.domainSelection[1]==0);
+            }
         }
         CHECK(dir.deleteRecursively());return 0;
     }

@@ -1,7 +1,18 @@
 #pragma once
 #include "ArticulationManager.h"
+#include <charconv>
+#include <string_view>
 
 namespace reborn {
+// XML attributes must be complete decimal integers. JUCE's permissive integer
+// conversion can turn malformed input into note/domain 0, a valid target.
+inline int articulationInteger(std::string_view text,int fallback){
+    if(text.empty())return fallback;
+    int value=0;
+    const auto parsed=std::from_chars(text.data(),text.data()+text.size(),value);
+    return parsed.ec==std::errc{}&&parsed.ptr==text.data()+text.size()?value:fallback;
+}
+
 struct ArticulationAutomation {
     static constexpr int count=16;
     struct Layer {

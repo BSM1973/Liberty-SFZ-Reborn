@@ -1414,24 +1414,32 @@ public:
             const int n=name->getIntAttribute("note",-1);
             if(KeyswitchMapping::valid(n))state->switchNames[index][n]=name->getStringAttribute("name").trim().substring(0,64);
         }
-        state->automation.configureCC(index,c->getIntAttribute("articulationCC",-1));
-        state->automationValues[index]=jlimit(0,ArticulationAutomation::count,c->getIntAttribute("articulationValue",0));
+        auto strictInt=[](const XmlElement& element,const char* name,int fallback){
+            return articulationInteger(element.getStringAttribute(name).toStdString(),fallback);
+        };
+        state->automation.configureCC(index,strictInt(*c,"articulationCC",-1));
+        const int value=strictInt(*c,"articulationValue",0);
+        state->automationValues[index]=ArticulationAutomation::validSlot(value)?value:0;
+        std::bitset<ArticulationAutomation::count> seenSlots;
+        auto& route=state->automation.layers[index];
         for(auto* entry:c->getChildIterator())if(entry->hasTagName("articulationSlot")){
-            const int slot=entry->getIntAttribute("slot",0);
-            const int domain=entry->getIntAttribute("domain",-2),note=entry->getIntAttribute("note",-1);
-            if(ArticulationAutomation::validSlot(slot)&&domain>=-1&&domain<maxSwitchDomains&&note>=0&&note<128){
-                auto& route=state->automation.layers[index];
-                // Parse the whole group; malformed/duplicate/overflowing targets
-                // invalidate this slot rather than silently selecting a subset.
-                route.slots[slot-1]={domain,note};route.extras[slot-1]={};
-                bool valid=true;
-                for(auto* item:entry->getChildIterator())if(item->hasTagName("additional")){
-                    const ArticulationSlot target{item->getIntAttribute("domain",-2),item->getIntAttribute("note",-1)};
+            const int slot=strictInt(*entry,"slot",0);
+            if(!ArticulationAutomation::validSlot(slot))continue;
+            const int domain=strictInt(*entry,"domain",-2),note=strictInt(*entry,"note",-1);
+            // Any duplicate row invalidates this slot, even if a later row is valid.
+            bool valid=!seenSlots.test(slot-1)&&domain>=-1&&domain<maxSwitchDomains&&note>=0&&note<128;
+            seenSlots.set(slot-1);
+            route.slots[slot-1]={};route.extras[slot-1]={};
+            if(valid){
+                route.slots[slot-1]={domain,note};
+                for(auto* item:entry->getChildIterator()){
+                    if(!item->hasTagName("additional")){valid=false;break;}
+                    const ArticulationSlot target{strictInt(*item,"domain",-2),strictInt(*item,"note",-1)};
                     const int before=route.targetCount(slot);
                     if(!route.add(slot,target)||route.targetCount(slot)!=before+1){valid=false;break;}
                 }
-                if(!valid){route.slots[slot-1]={};route.extras[slot-1]={};}
             }
+            if(!valid){route.slots[slot-1]={};route.extras[slot-1]={};}
         }
         auto& ch=state->mix.layer[index++];
         ch.lo=jlimit(0,127,c->getIntAttribute("low"));
