@@ -14,6 +14,9 @@ bool EditorTest::articulationPanel(const File& previews){
     AudioBuffer<float> audio(2,256);MidiBuffer midi;
     auto render=[&]{p.processBlock(audio,midi);};render();
     Editor editor(p);editor.setSize(1866,1252);
+    UI_EXPECT(editor.findChildWithID("library-search")==&editor.search&&editor.search.isVisible());
+    UI_EXPECT(editor.findChildWithID("keyswitch-note")==&editor.switchNoteField&&!editor.switchNoteField.isVisible());
+    UI_EXPECT(editor.findChildWithID("keyswitch-name")==&editor.switchNameField&&!editor.switchNameField.isVisible());
     auto click=[&](Point<int> pt){gesture(editor,pt,pt);};
     click(editor.managerButton().getCentre());
     UI_EXPECT(editor.tab==7&&editor.managerLayer==0&&editor.managerRows.size()==12&&editor.managerPages()==2);
@@ -42,6 +45,7 @@ bool EditorTest::articulationPanel(const File& previews){
     // Edit the selected layer's persistent note, without changing its SFZ.
     click({1300,editor.managerRow(1).getCentreY()});render();
     click({1300,965});UI_EXPECT(editor.switchEditing&&editor.switchEditNote==14);
+    UI_EXPECT(editor.switchNoteField.isVisible()&&editor.switchNameField.isVisible()&&editor.search.isVisible());
     UI_EXPECT(screenshot(editor,previews,"07-Keyswitch-Editor-FR"));
     editor.switchNoteField.setText("60",false);click({650,735});
     UI_EXPECT(p.switchMapping.target[14]==14); // playable conflict
@@ -65,6 +69,7 @@ bool EditorTest::articulationPanel(const File& previews){
     editor.setSize(1120,751);
     UI_EXPECT(screenshot(editor,previews,"08-Keyswitch-Editor-Compact-EN"));
     click({1300,275});UI_EXPECT(!editor.switchEditing&&editor.tab==7);
+    UI_EXPECT(!editor.switchNoteField.isVisible()&&!editor.switchNameField.isVisible()&&editor.search.isVisible());
     editor.setSize(1120,751);
     UI_EXPECT(screenshot(editor,previews,"05-Articulations-Manager-Compact-EN"));
     click({1300,275});UI_EXPECT(editor.tab==0);

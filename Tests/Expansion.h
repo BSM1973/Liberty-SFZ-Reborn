@@ -106,10 +106,14 @@ void installedExpansion(const File& temp,const File& preinstallState){
     {
         std::unique_ptr<AudioProcessorEditor> editor(p.createEditor());
         editor->setSize(1866,1252);
-        TextEditor* search=nullptr;
-        for(int i=0;i<editor->getNumChildComponents();++i)
-            if(auto* field=dynamic_cast<TextEditor*>(editor->getChildComponent(i)))search=field;
-        require(search!=nullptr,"Missing library search field");
+        // The editor now also contains two hidden TextEditors for keyswitches.
+        // Identify the library search by its stable component ID, not child order.
+        auto* search=dynamic_cast<TextEditor*>(editor->findChildWithID("library-search"));
+        auto* switchNote=editor->findChildWithID("keyswitch-note");
+        auto* switchName=editor->findChildWithID("keyswitch-name");
+        require(search && search->isVisible(),"Missing visible library search field");
+        require(switchNote && switchName && !switchNote->isVisible() && !switchName->isVisible(),
+                "Keyswitch editor fields leaked into the library browser");
         search->setText("Glass Studio GlassKeys");
         const auto image=editor->createComponentSnapshot(editor->getLocalBounds());
         require(image.isValid(),"Cannot render the installed library browser");
@@ -121,8 +125,10 @@ void installedExpansion(const File& temp,const File& preinstallState){
         editor->mouseUp(select);
     }
     waitForWorker(p);
-    require(p.paths[0]==glass && p.status=="READY" && play(p,21)<1.e-7f && play(p,60)>.0001f,
-            "Installed GlassKeys did not play its expected MIDI range");
+    require(p.paths[0]==glass && p.status=="READY",
+            "Library search did not select installed GlassKeys: "+p.paths[0]+" / "+p.status);
+    require(play(p,21)<1.e-7f,"Installed GlassKeys played outside its MIDI range");
+    require(play(p,60)>.0001f,"Installed GlassKeys did not play MIDI note 60");
     const auto external=temp.getChildFile("Personal.sfz");
     require(installed.getChildFile("Content/GlassKeys.sfz").copyFileTo(external),"Cannot stage external bank");
     require(p.addReferences({external.getFullPathName()}).isEmpty(),"External SFZ accepted as an installed bank");
@@ -166,3 +172,4 @@ void installedExpansion(const File& temp,const File& preinstallState){
 
     verifyIsolatedLibrary(installed,temp,glass);
 }
+

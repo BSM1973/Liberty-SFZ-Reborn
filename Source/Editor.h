@@ -577,9 +577,12 @@ public:
     int sizes[]={BinaryData::p0_pngSize,BinaryData::p1_pngSize,BinaryData::p2_pngSize,BinaryData::p3_pngSize,BinaryData::p4_pngSize};
     for(int i=0;i<5;i++)pages[i]=ImageCache::getFromMemory(data[i],sizes[i]);
     search.addMouseListener(&statusSearchClick,true);
+    search.setComponentID("library-search");
     addAndMakeVisible(search);search.setColour(TextEditor::backgroundColourId,Colour(0xff121923));
     search.setColour(TextEditor::outlineColourId,Colours::transparentBlack);
     search.setColour(TextEditor::focusedOutlineColourId,cyan);search.setTextToShowWhenEmpty("Search instruments",Colour(0xff9aafc9));
+    switchNoteField.setComponentID("keyswitch-note");
+    switchNameField.setComponentID("keyswitch-name");
     for(auto* field:{&switchNoteField,&switchNameField}){
         addChildComponent(*field);field->setColour(TextEditor::backgroundColourId,Colour(0xff121923));
         field->setColour(TextEditor::outlineColourId,Colour(0xff506475));
