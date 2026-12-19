@@ -324,6 +324,37 @@ int main(int argc,char** argv){
         CHECK(p.engine.articulation==from);
         midi.addEvent(MidiMessage::noteOff(1,to),0);p.processBlock(audio,midi);
         CHECK(!p.engine.notes[from].down);
+        const auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("LibertyExpressionMap","",false);
+        CHECK(dir.createDirectory().wasOk());
+        const auto map=p.expressionMap(0);
+        const auto native=dir.getChildFile("Map.libertymap"),csv=dir.getChildFile("Map.csv"),
+                   reabank=dir.getChildFile("Map.reabank"),clip=dir.getChildFile("Map.mid");
+        CHECK(Plugin::writeExpressionFile(native,map,0,0,"Articulations"));
+        CHECK(Plugin::writeExpressionFile(csv,map,0,1,"Articulations"));
+        CHECK(Plugin::writeExpressionFile(reabank,map,0,2,"Articulations"));
+        CHECK(Plugin::writeExpressionFile(clip,map,0,3,"Articulations"));
+        CHECK(csv.loadFileAsString().contains("Brillant")&&reabank.loadFileAsString().contains("o=cc:22,3"));
+        ExpressionMap read;
+        CHECK(Plugin::readExpressionFile(native,read)&&read.route.slots[2].note==from);
+        const auto revision=p.articulationBankRevision[0];
+        CHECK(!p.importExpressionMap(0,revision+1,read));
+        CHECK(p.editAutomation(0,3,{},true)&&p.configureAutomationCC(0,-1));
+        CHECK(p.importExpressionMap(0,revision,read)&&p.hostAutomationValue(0)==0);
+        CHECK(p.automation.layers[0].cc==22&&p.automation.layers[0].slots[2].note==from);
+        {
+            FileInputStream stream(clip);MidiFile smf;
+            CHECK(stream.openedOk()&&smf.readFrom(stream)&&smf.getNumTracks()==1&&smf.getTimeFormat()==480);
+            bool ccFound=false;
+            const auto* track=smf.getTrack(0);
+            CHECK(track!=nullptr);
+            for(int i=0;i<track->getNumEvents();++i){
+                const auto& message=track->getEventPointer(i)->message;
+                CHECK(!message.isNoteOnOrOff());
+                if(message.isControllerOfType(22)&&message.getControllerValue()==3)ccFound=true;
+            }
+            CHECK(ccFound);
+        }
+        CHECK(dir.deleteRecursively());
         return 0;
     }
     if(argc==2 && String(argv[1])=="--preset-identity"){

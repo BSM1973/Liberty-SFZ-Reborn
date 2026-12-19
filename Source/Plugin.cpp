@@ -15,6 +15,7 @@
 #include "KeyboardSwitchState.h"
 #include "ArticulationManager.h"
 #include "ArticulationAutomation.h"
+#include "ExpressionMap.h"
 #include "KeyswitchEditor.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
@@ -167,6 +168,56 @@ public:
  bool configureAutomationCC(int layer,int cc){
     ScopedTryLock audio(getCallbackLock());
     return audio.isLocked()&&status!="LOADING"&&automation.configureCC(layer,cc);
+ }
+ // Call with ui held. Fingerprinting and catalogue scans stay outside the callback lock.
+ ExpressionMap expressionMap(int layer)const{
+    ExpressionMap map;
+    if(!ArticulationAutomation::validLayer(layer))return map;
+    const auto& bank=rack.part[layer].bank;
+    map.signature=expressionSignature(bank);map.route=automation.layers[layer];
+    for(int i=0;i<ArticulationAutomation::count;++i){
+        const auto target=map.route.slots[i];
+        if(!target.valid())continue;
+        if(switchNames[layer][target.note].isNotEmpty())map.names[i]=switchNames[layer][target.note].toStdString();
+        else for(const auto& a:bank.articulations)if(a.domain==target.domain&&a.select==target.note){
+            map.names[i]=articulationName(a,french);break;
+        }
+    }
+    return map;
+ }
+ bool importExpressionMap(int layer,std::uint32_t revision,const ExpressionMap& map){
+    if(status=="LOADING"||!ArticulationAutomation::validLayer(layer)||revision!=articulationBankRevision[layer]||
+       !expressionCompatible(rack.part[layer].bank,map))return false;
+    auto next=automation;
+    if(!next.configureCC(layer,map.route.cc))return false;
+    next.layers[layer]=map.route;
+    ScopedTryLock audio(getCallbackLock());if(!audio.isLocked())return false;
+    automation=next;automationCursor.last[layer]=0;setHostAutomationValue(layer,0);
+    return true;
+ }
+ std::optional<ExpressionFill> autoFillExpression(int layer,std::uint32_t revision){
+    if(status=="LOADING"||!ArticulationAutomation::validLayer(layer)||revision!=articulationBankRevision[layer])return {};
+    auto route=automation.layers[layer];
+    const auto result=fillExpressionSlots(rack.part[layer].bank,route);
+    ScopedTryLock audio(getCallbackLock());if(!audio.isLocked())return {};
+    automation.layers[layer]=route;return result;
+ }
+ static bool readExpressionFile(const File& file,ExpressionMap& map){
+    FileInputStream stream(file);
+    const auto length=stream.openedOk()?stream.getTotalLength():0;
+    if(length<=0||length>int64(ExpressionMap::maxBytes))return false;
+    MemoryBlock data;stream.readIntoMemoryBlock(data,int(ExpressionMap::maxBytes+1));
+    if(data.getSize()!=size_t(length))return false;
+    return decodeExpressionMap(std::string(static_cast<const char*>(data.getData()),data.getSize()),map);
+ }
+ static bool writeExpressionFile(const File& file,const ExpressionMap& map,int layer,int format,const String& title){
+    if(!ArticulationAutomation::validLayer(layer)||format<0||format>3)return false;
+    if(format==3){
+        const auto bytes=expressionMidi(map);
+        return !bytes.empty()&&writePresetFile(file,MemoryBlock(bytes.data(),bytes.size()));
+    }
+    const auto bytes=format==0?encodeExpressionMap(map):format==1?expressionCSV(map,layer):expressionReabank(map,title.toStdString());
+    return !bytes.empty()&&writePresetFile(file,MemoryBlock(bytes.data(),bytes.size()));
  }
  bool previewAutomation(int layer,int slot){
     if(status=="LOADING"||!ArticulationAutomation::validLayer(layer)||!ArticulationAutomation::validSlot(slot))return false;

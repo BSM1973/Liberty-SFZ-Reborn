@@ -12,6 +12,61 @@ int automationSlot=1,automationLayer=0;
 ArticulationSlot automationTarget;
 std::uint32_t automationRevision=0;
 String automationNotice;
+std::unique_ptr<FileChooser> expressionChooser;
+bool expressionDialogOpen=false;
+static Box expressionAutoBox(){return {425,913,238,45};}
+static Box expressionImportBox(){return {674,913,238,45};}
+static Box expressionSaveBox(){return {923,913,238,45};}
+static Box expressionDawBox(){return {1172,913,241,45};}
+bool expressionPageCurrent(int layer,std::uint32_t revision)const{
+    return automationEditing&&tab==7&&automationLayer==layer&&automationRevision==revision&&
+           p.articulationBankRevision[layer]==revision&&p.status!="LOADING";
+}
+void expressionFileDialog(bool import,int format=0){
+    if(expressionDialogOpen||!automationEditing||p.status=="LOADING")return;
+    const int layer=automationLayer;const auto revision=automationRevision;
+    const auto snapshot=p.expressionMap(layer);
+    if(!import&&format>=2&&(!ArticulationAutomation::allowedCC(snapshot.route.cc)||expressionEmpty(snapshot))){
+        automationNotice=tr("Affectez des slots et activez un CC avant cet export.","Assign slots and enable a CC before this export.");repaint();return;
+    }
+    const String ext=format==0?".libertymap":format==1?".csv":format==2?".reabank":".mid";
+    const auto title=layerName(layer)+" - "+letter(layer);
+    const auto proposed=File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Liberty-Articulations-"+letter(layer)+ext);
+    expressionChooser=std::make_unique<FileChooser>(import?tr("Importer une map Liberty","Import Liberty map"):tr("Exporter les articulations","Export articulations"),
+        import?File{}:proposed,"*"+ext);
+    expressionDialogOpen=true;
+    const int mode=import?FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles:
+        FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting;
+    expressionChooser->launchAsync(mode,[safe=Component::SafePointer<Editor>(this),import,format,ext,title,layer,revision,snapshot](const FileChooser& c){
+        if(!safe)return;
+        safe->expressionDialogOpen=false;
+        const auto file=c.getResult();if(file==File{})return;
+        if(!file.hasFileExtension(ext)){
+            ScopedLock guard(safe->p.ui);
+            if(safe->expressionPageCurrent(layer,revision)){
+                safe->automationNotice=safe->tr("Extension de fichier incorrecte.","Incorrect file extension.");safe->repaint();
+            }
+            return;
+        }
+        // Bounded I/O occurs before acquiring ui or the callback lock.
+        ExpressionMap loaded;
+        const bool ok=import?Plugin::readExpressionFile(file,loaded):
+            Plugin::writeExpressionFile(file,snapshot,layer,format,title);
+        ScopedLock guard(safe->p.ui);
+        if(!safe->expressionPageCurrent(layer,revision))return;
+        if(import){
+            const bool applied=ok&&safe->p.importExpressionMap(layer,revision,loaded);
+            safe->automationNotice=applied?safe->tr("Map importée dans cette couche.","Map imported into this layer."):
+                safe->tr("Import refusé : format, banque, CC incompatible ou moteur occupé.","Import rejected: format, bank, CC conflict or engine busy.");
+        }else safe->automationNotice=ok?safe->tr("Export enregistré.","Export saved."):safe->tr("Échec de l’export.","Export failed.");
+        safe->repaint();
+    });
+}
+void expressionExportMenu(){
+    menu({"CSV — "+tr("table des commandes","command table"),"REAPER — Reaticulate (.reabank)",
+          tr("MIDI — clip de référence (.mid)","MIDI — reference clip (.mid)")},
+         [this](int i){expressionFileDialog(false,i+1);},expressionDawBox(),-1);
+}
 static Box automationButton(){return {1130,310,283,43};}
 static Box automationSlotBox(int slot){
     const int i=slot-1;
@@ -64,13 +119,24 @@ void automationDraw(Graphics& g){
     text(g,{425,864,988,42},tr("DAW : Articulation ","DAW: Articulation ")+letter(automationLayer)+
          "  /  "+String(p.hostAutomationValue(automationLayer))+"  •  "+
          tr("0 = neutre, 1–16 = slot (DAW ou valeur CC)","0 = neutral, 1–16 = slot (DAW or CC value)"),19,white,false,true);
-    text(g,{425,914,988,68},automationNotice.isNotEmpty()?automationNotice:
-         tr("Sélectionnez un slot, affectez une articulation, puis automatisez sa valeur dans le DAW.",
-            "Select a slot, assign an articulation, then automate its value in your DAW."),19,cyan,false,true);
+    badge(g,expressionAutoBox(),tr("Auto-affecter","Auto assign"),false,18);
+    badge(g,expressionImportBox(),tr("Importer map","Import map"),false,18);
+    badge(g,expressionSaveBox(),tr("Exporter map","Export map"),false,18);
+    badge(g,expressionDawBox(),tr("Exports DAW","DAW exports"),false,18);
+    text(g,{425,966,988,33},automationNotice.isNotEmpty()?automationNotice:
+         tr("Les maps Liberty préservent les slots et le CC de cette couche.","Liberty maps preserve this layer's slots and CC."),17,cyan,false,true);
 }
 void automationMouse(Point<int> pt){
     if(Box(1220,254,193,44).contains(pt)){closeAutomation();repaint();return;}
     if(p.status=="LOADING"||automationRevision!=p.articulationBankRevision[automationLayer]){closeAutomation();repaint();return;}
+    if(expressionAutoBox().contains(pt)){
+        const auto result=p.autoFillExpression(automationLayer,automationRevision);
+        automationNotice=result?String(result->added)+tr(" ajoutés • "," added • ")+String(result->remaining)+tr(" hors capacité"," beyond capacity"):
+            tr("Moteur occupé.","Engine busy.");repaint();return;
+    }
+    if(expressionImportBox().contains(pt)){expressionFileDialog(true);return;}
+    if(expressionSaveBox().contains(pt)){expressionFileDialog(false);return;}
+    if(expressionDawBox().contains(pt)){expressionExportMenu();return;}
     for(int slot=1;slot<=ArticulationAutomation::count;++slot)
         if(automationSlotBox(slot).contains(pt)){automationSlot=slot;automationNotice.clear();repaint();return;}
     if(Box(425,745,318,47).contains(pt)){

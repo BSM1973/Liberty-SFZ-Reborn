@@ -47,6 +47,8 @@ bool EditorTest::articulationPanel(const File& previews){
     click(editor.automationButton().getCentre());UI_EXPECT(editor.automationEditing);
     click(editor.automationSlotBox(4).getCentre());click({580,768});
     UI_EXPECT(p.automation.layers[1].slots[3].note==14);
+    click(editor.expressionAutoBox().getCentre());
+    UI_EXPECT(p.automation.layers[1].slots[0].note==12&&p.automation.layers[1].slots[3].note==14);
     click({1090,830});UI_EXPECT(p.automation.layers[1].cc==20);
     UI_EXPECT(screenshot(editor,previews,"09-Articulation-Automation-FR"));
     midi.addEvent(MidiMessage::noteOn(10,12,juce::uint8(99)),0);render();
