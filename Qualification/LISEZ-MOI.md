@@ -1,8 +1,8 @@
-# LIBERTY SFZ REBORN v0.11.0 — Qualification DAW
+# LIBERTY SFZ REBORN v0.11.1 — Qualification DAW
 
 Ce kit ne contient ni installateur, ni banque externe. Il utilise la banque
 d'usine **Articulations**, incluse dans l'instrument. Il ne valide pas les DAW
-à lui seul. La version installée doit être 0.11.0.
+à lui seul. La version installée doit être 0.11.1.
 
 ## Préparation (une fois par DAW)
 

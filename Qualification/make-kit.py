@@ -128,7 +128,7 @@ def main():
     files["SHA256.txt"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
                                    for name, data in sorted(files.items())).encode("ascii")
     args.output.mkdir(parents=True, exist_ok=True)
-    archive = args.output / "Liberty-SFZ-Reborn-v0.11.0-DAW-Qualification.zip"
+    archive = args.output / "Liberty-SFZ-Reborn-v0.11.1-DAW-Qualification.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for name, data in sorted(files.items()):
             info = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))

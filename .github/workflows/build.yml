@@ -19,14 +19,16 @@ jobs:
       - name: Check the publisher identity in every customer player
         shell: bash
         run: python3 packaging/test-publisher-binding.py packaging/PublisherPublicKey.pem build/Reborn_artefacts/Release
-      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test the Gold Master qualification gate
+        run: python3 Qualification/test-gold-master.py
+      - run: ctest --test-dir build -C Release --output-on-failure --output-junit "${{ github.workspace }}/build/qualification-ctest.xml"
       - name: Generate the physical DAW qualification kit
         if: runner.os == 'macOS'
         run: python3 Qualification/make-kit.py --output build/qualification
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
-          name: Liberty-SFZ-Reborn-v0.11.0-DAW-Qualification
+          name: Liberty-SFZ-Reborn-v0.11.1-DAW-Qualification
           path: build/qualification/
           if-no-files-found: error
       - name: Read installer version from CMake
@@ -89,6 +91,24 @@ jobs:
         run: ./packaging/library-windows.ps1 -Pack build/packs/glass-studio -OutputDir build/library-installers -TestUninstall
       - name: Verify external-only library, offline recovery and project recall
         run: cmake --build build --config Release --target VerifyExternalLibraries
+      - name: Seal automated Gold Master candidate evidence
+        run: >-
+          python3 Qualification/gold-master.py
+          --junit build/qualification-ctest.xml
+          --platform "${{ runner.os }}"
+          --architecture "${{ runner.arch }}"
+          --commit "${{ github.sha }}"
+          --version "0.11.1"
+          --run-id "${{ github.run_id }}"
+          --run-attempt "${{ github.run_attempt }}"
+          --release build/Reborn_artefacts/Release
+          --installers build/installers
+          --output build/gold-master
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Liberty-SFZ-Reborn-v0.11.1-Gold-Master-Evidence-${{ runner.os }}
+          path: build/gold-master/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: Liberty-SFZ-Reborn-Glass-Studio-${{ runner.os }}
