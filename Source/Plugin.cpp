@@ -16,6 +16,7 @@
 #include "ArticulationManager.h"
 #include "ArticulationAutomation.h"
 #include "ExpressionMap.h"
+#include "DawArticulationExport.h"
 #include "KeyswitchEditor.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
@@ -211,12 +212,14 @@ public:
     return decodeExpressionMap(std::string(static_cast<const char*>(data.getData()),data.getSize()),map);
  }
  static bool writeExpressionFile(const File& file,const ExpressionMap& map,int layer,int format,const String& title){
-    if(!ArticulationAutomation::validLayer(layer)||format<0||format>3)return false;
+    if(!ArticulationAutomation::validLayer(layer)||format<0||format>5)return false;
     if(format==3){
         const auto bytes=expressionMidi(map);
         return !bytes.empty()&&writePresetFile(file,MemoryBlock(bytes.data(),bytes.size()));
     }
-    const auto bytes=format==0?encodeExpressionMap(map):format==1?expressionCSV(map,layer):expressionReabank(map,title.toStdString());
+    const auto bytes=format==0?encodeExpressionMap(map):format==1?expressionCSV(map,layer):
+        format==2?expressionReabank(map,title.toStdString()):
+        format==4?expressionLogic(map,title.toStdString()):expressionCubase(map,title.toStdString());
     return !bytes.empty()&&writePresetFile(file,MemoryBlock(bytes.data(),bytes.size()));
  }
  bool previewAutomation(int layer,int slot){

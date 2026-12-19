@@ -328,11 +328,34 @@ int main(int argc,char** argv){
         CHECK(dir.createDirectory().wasOk());
         const auto map=p.expressionMap(0);
         const auto native=dir.getChildFile("Map.libertymap"),csv=dir.getChildFile("Map.csv"),
-                   reabank=dir.getChildFile("Map.reabank"),clip=dir.getChildFile("Map.mid");
+                   reabank=dir.getChildFile("Map.reabank"),clip=dir.getChildFile("Map.mid"),
+                   logic=dir.getChildFile("Map.plist"),cubase=dir.getChildFile("Map.expressionmap");
         CHECK(Plugin::writeExpressionFile(native,map,0,0,"Articulations"));
         CHECK(Plugin::writeExpressionFile(csv,map,0,1,"Articulations"));
         CHECK(Plugin::writeExpressionFile(reabank,map,0,2,"Articulations"));
         CHECK(Plugin::writeExpressionFile(clip,map,0,3,"Articulations"));
+        CHECK(Plugin::writeExpressionFile(logic,map,0,4,"Articulations"));
+        CHECK(Plugin::writeExpressionFile(cubase,map,0,5,"Articulations"));
+        const auto logicXml=XmlDocument::parse(logic.loadFileAsString());
+        const auto cubaseXml=XmlDocument::parse(cubase.loadFileAsString());
+        CHECK(logicXml&&logicXml->hasTagName("plist")&&logicXml->getChildByName("dict"));
+        CHECK(cubaseXml&&cubaseXml->hasTagName("InstrumentMap"));
+        int events=0;
+        std::function<void(const XmlElement&)> visit=[&](const XmlElement& node){
+            if(node.hasTagName("obj")&&node.getStringAttribute("class")=="POutputEvent"){
+                int status=-1,cc=-1,value=-1;
+                for(auto* field:node.getChildIterator()){
+                    const auto key=field->getStringAttribute("name");
+                    if(key=="status")status=field->getIntAttribute("value");
+                    if(key=="data1")cc=field->getIntAttribute("value");
+                    if(key=="data2")value=field->getIntAttribute("value");
+                }
+                if(status==176&&cc==22&&value==3)++events;else events=-1000;
+            }
+            for(auto* child:node.getChildIterator())visit(*child);
+        };
+        visit(*cubaseXml);CHECK(events==1);
+        CHECK(logic.loadFileAsString().contains("<key>ValueLow</key><integer>3</integer>"));
         CHECK(csv.loadFileAsString().contains("Brillant")&&reabank.loadFileAsString().contains("o=cc:22,3"));
         ExpressionMap read;
         CHECK(Plugin::readExpressionFile(native,read)&&read.route.slots[2].note==from);

@@ -58,3 +58,5 @@ doublons, limites, CC protégés, conflits, empreinte, auto-affectation et
 exports. ArticulationUI vérifie l'auto-affectation. KeyswitchRecall vérifie
 les quatre fichiers sur disque, le rappel de la map et la lecture du SMF par
 JUCE, en plus de la suite existante.
+
+Depuis la v0.10.7, les exports XML Logic et Cubase ont été ajoutés ; voir DAW_ARTICULATION_INTEGRATION.md.

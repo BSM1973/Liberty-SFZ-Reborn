@@ -29,7 +29,8 @@ void expressionFileDialog(bool import,int format=0){
     if(!import&&format>=2&&(!ArticulationAutomation::allowedCC(snapshot.route.cc)||expressionEmpty(snapshot))){
         automationNotice=tr("Affectez des slots et activez un CC avant cet export.","Assign slots and enable a CC before this export.");repaint();return;
     }
-    const String ext=format==0?".libertymap":format==1?".csv":format==2?".reabank":".mid";
+    const String ext=format==0?".libertymap":format==1?".csv":format==2?".reabank":
+        format==3?".mid":format==4?".plist":".expressionmap";
     const auto title=layerName(layer)+" - "+letter(layer);
     const auto proposed=File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Liberty-Articulations-"+letter(layer)+ext);
     expressionChooser=std::make_unique<FileChooser>(import?tr("Importer une map Liberty","Import Liberty map"):tr("Exporter les articulations","Export articulations"),
@@ -64,7 +65,8 @@ void expressionFileDialog(bool import,int format=0){
 }
 void expressionExportMenu(){
     menu({"CSV — "+tr("table des commandes","command table"),"REAPER — Reaticulate (.reabank)",
-          tr("MIDI — clip de référence (.mid)","MIDI — reference clip (.mid)")},
+          tr("MIDI — clip de référence (.mid)","MIDI — reference clip (.mid)"),
+          "Logic Pro — Articulation Set (.plist)","Cubase / Nuendo — Expression Map (.expressionmap)"},
          [this](int i){expressionFileDialog(false,i+1);},expressionDawBox(),-1);
 }
 static Box automationButton(){return {1130,310,283,43};}
