@@ -10,7 +10,7 @@
  }
  void assignSound(String path){
     stopPreview();
-    p.load(path,tab==5?target:0);
+    p.load(path,libraryLayer());
  }
  void openPresetFile(const File& file){
     if(p.loadPreset(file)){
@@ -167,3 +167,4 @@
     }
     p.publish();
  }
+

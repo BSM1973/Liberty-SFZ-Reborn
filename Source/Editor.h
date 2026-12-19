@@ -405,6 +405,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
         drawFx(g);
     }
  }
+ #include "ArticulationPage.h"
  #include "KeyboardPage.h"
  void paint(Graphics& g)override{
     ScopedLock guard(p.ui);syncPreview();g.fillAll(back);g.addTransform(AffineTransform::scale(scale()));
@@ -424,7 +425,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     }else if(sw>=0&&sw<128)info+="    /    KS "+String(sw)+" "+String::fromUTF8(bank.labels[sw].c_str());
     text(g,{50,1213,1330,33},"LIBERTY SFZ REBORN    /    "+info,17,cyan,false,true);
     drawMaster(g);
-    library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else centre(g);
+    library(g);layout();if(tab==5)layersPage(g);else if(tab==6)midiPage(g);else if(tab==7)managerDraw(g);else centre(g);
     for(auto d:knobs)if(!zoom||d.x>1450)dial(g,d);
     keyboard(g);captions(g);drawMacroBank(g);drawPresetBar(g);
 #if !REBORN_FACTORY_ONLY
@@ -435,6 +436,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
     if(w.deltaY==0 || (statusOpen && statusPanel().contains(x,y)))return;
+    if(tab==7&&managerArea().contains(x,y)){refreshManager();managerPage=jlimit(0,managerPages()-1,managerPage+(w.deltaY<0?1:-1));repaint();return;}
     if(masterGainHit(x,y)){masterWheel(w.deltaY,e.mods.isShiftDown());return;}
     layout();
     for(const auto& d:knobs)if(isMacro(d.id) && macroCell(d).contains(x,y)){
@@ -482,6 +484,8 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
 #endif
     layout();filterList();
     if(presetBarMouse(x,y))return;
+    if(managerButton().contains(x,y)){toggleManager();return;}
+    if(tab==7&&managerArea().contains(x,y)){managerMouse(x,y);return;}
      if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
     if(at(1373,145,173,64)){tab=6;zoom=false;return;}
     if(tab==6&&at(400,241,1041,770)){midiMouse(x,y,e);return;}

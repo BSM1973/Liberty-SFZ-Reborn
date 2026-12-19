@@ -1,0 +1,51 @@
+#pragma once
+namespace reborn {
+bool EditorTest::articulationPanel(const File& previews){
+    auto instance=std::make_unique<Plugin>();auto& p=*instance;
+    p.prepareToPlay(48000,256);
+    auto sample=[](string){Sample s;s.l.assign(4096,.2f);return s;};
+    string mapping="<global> sw_lokey=12 sw_hikey=24 sw_default=12 ";
+    for(int n=12;n<23;++n)mapping+="<region> key=60 sw_last="+std::to_string(n)+" sw_label=Art "+std::to_string(n)+" sample=a ";
+    mapping+="<region> key=61 sw_down=60 sw_label=Hold sample=b";
+    p.engine.bank=parse(mapping,sample);
+    p.rack.part[1].bank=parse("<global> sw_default=12 <region> key=62 sw_last=12 sw_label=Soft sample=c "
+                             "<region> key=62 sw_last=14 sw_label=Bright sample=d",sample);
+    p.rack.reset();
+    AudioBuffer<float> audio(2,256);MidiBuffer midi;
+    auto render=[&]{p.processBlock(audio,midi);};render();
+    Editor editor(p);editor.setSize(1866,1252);
+    auto click=[&](Point<int> pt){gesture(editor,pt,pt);};
+    click(editor.managerButton().getCentre());
+    UI_EXPECT(editor.tab==7&&editor.managerLayer==0&&editor.managerRows.size()==12&&editor.managerPages()==2);
+    UI_EXPECT(p.french&&screenshot(editor,previews,"04-Articulations-Manager-FR"));
+    click({1300,editor.managerRow(2).getCentreY()});render();
+    ArticulationLayerState a,b;
+    UI_EXPECT(p.articulationDisplay.read(0,a)&&p.articulationDisplay.read(1,b));
+    UI_EXPECT(a.selected(p.engine.bank.articulations[2])&&b.selected(p.rack.part[1].bank.articulations[0]));
+    UI_EXPECT(!p.engine.notes[14].down&&p.engine.previousNote==-1);
+    click({526,904});UI_EXPECT(editor.managerPage==1);
+    click({830,386});UI_EXPECT(editor.managerFilter==2&&editor.managerRows.size()==1&&editor.managerPage==0);
+    click({1300,editor.managerRow(0).getCentreY()});render();
+    UI_EXPECT(editor.managerFocus==11&&!p.engine.notes[60].down);
+    click({500,386});UI_EXPECT(editor.managerFilter==0&&editor.managerRows.size()==12);
+    click({1220,386});UI_EXPECT(editor.managerSort==1);
+    click({1220,386});UI_EXPECT(editor.managerSort==2);
+    click({525,330});UI_EXPECT(editor.managerLayer==1&&editor.libraryLayer()==1&&editor.managerRows.size()==2);
+    click({1300,editor.managerRow(1).getCentreY()});render();
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[1]));
+    UI_EXPECT(p.articulationDisplay.read(0,a)&&a.selected(p.engine.bank.articulations[2]));
+    // Physical MIDI is still broadcast; manager selection does not consume it.
+    midi.addEvent(MidiMessage::noteOn(10,12,juce::uint8(99)),0);render();
+    midi.addEvent(MidiMessage::noteOff(10,12),0);render();
+    UI_EXPECT(p.articulationDisplay.read(0,a)&&a.selected(p.engine.bank.articulations[0]));
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[0]));
+    click({1750,177});UI_EXPECT(!p.french);
+    editor.setSize(1120,751);
+    UI_EXPECT(screenshot(editor,previews,"05-Articulations-Manager-Compact-EN"));
+    click({1300,275});UI_EXPECT(editor.tab==0);
+    click(editor.managerButton().getCentre());UI_EXPECT(editor.tab==7);
+    click({595,330});UI_EXPECT(editor.managerLayer==2&&editor.managerRows.empty());
+    UI_EXPECT(screenshot(editor,previews,"06-Articulations-Manager-Empty"));
+    return true;
+}
+}

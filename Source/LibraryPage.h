@@ -1,5 +1,5 @@
 // Included in Editor. Positions are in the original faceplate's coordinate space.
-int libraryLayer() const { return tab==5 ? target : 0; }
+int libraryLayer() const { return tab==7 ? managerLayer : tab==5 ? target : 0; }
 int activeLibraryId() const { return p.library.indexOf(p.paths[libraryLayer()]); }
 static Box libraryCategory() { return {44,387,315,44}; }
 
@@ -513,3 +513,4 @@ void library(Graphics& g) {
     if(active>=0 && p.favs.contains(p.library[active]))
         badge(g,{1770,257,42,40},String::charToString(0x2605),true);
 }
+

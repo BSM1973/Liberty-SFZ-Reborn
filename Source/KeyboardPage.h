@@ -154,8 +154,9 @@ void keyboard(Graphics& g){
             g.drawFittedText(name,label.reduced(2,0),Justification::centred,1,.85f);
         }
     }
+    badge(g,managerButton(),tr("Articulations","Articulations"),tab==7,17);
     if(hasControls){
-        const Box detail(350,1046,970,30);
+        const Box detail(575,1046,745,30);
         fill(g,detail,back);
         const auto hover=keyboardLegend(keyboardHover);
         if(keyboardHover>=base && keyboardHover<base+keyCount && (hover.reserved||hover.roles)){
@@ -165,10 +166,10 @@ void keyboard(Graphics& g){
                 fill(g,{x,1055,12,12},c);
                 text(g,{x+18,1046,width-18,30},label,17,white,false,true);
             };
-            legendItem(358,200,switchIdle(),tr("Keyswitch","Keyswitch"));
-            legendItem(558,215,switchActive(),tr("Sélection","Selected"));
-            legendItem(773,265,switchMomentary(),tr("Condition / maintien","Condition / held"));
-            legendItem(1038,280,switchGap(),tr("Non assignée","Unassigned"));
+            legendItem(580,170,switchIdle(),tr("Keyswitch","Keyswitch"));
+            legendItem(750,170,switchActive(),tr("Sélection","Selected"));
+            legendItem(920,230,switchMomentary(),tr("Condition / maintien","Condition / held"));
+            legendItem(1150,170,switchGap(),tr("Non assignée","Unassigned"));
         }
     }
     if(oct!=2){fill(g,{1723,1134,29,34},back);text(g,{1723,1134,29,34},String(oct),21,white);}

@@ -28,7 +28,7 @@
     badge(g,{1376,149,165,56},"MIDI    07",tab==6);
     badge(g,{1560,155,128,44},tr("Français","French"),p.french);
     badge(g,{1694,155,122,44},"English",!p.french);
-    if(p.french || tab==5)title({1515,260,250,37},"INSTRUMENT "+letter(libraryLayer()));
+    if(p.french || tab==5 || tab==7)title({1515,260,250,37},"INSTRUMENT "+letter(libraryLayer()));
     if(!p.french)return;
    #if REBORN_FACTORY_ONLY
     title({79,263,130,35},tr("BIBLIOTHÈQUE",""),16.f);
@@ -70,3 +70,4 @@
     targets=StringArray{tr("Coupure","Filter cutoff"),"Texture",tr("Hauteur","Pitch"),"Volume",tr("Panoramique","Pan")};
     effects=StringArray{tr("Saturateur","Saturator"),tr("Délai ping-pong","Ping-Pong Delay"),tr("Réverbération","Reverb"),tr("EQ 8 bandes","8-Band EQ"),tr("Compresseur","Compressor"),"Chorus","Phaser","Flanger","Shimmer","Bitcrusher"};
  }
+

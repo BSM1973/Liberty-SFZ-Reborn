@@ -13,6 +13,7 @@
 #include "MidiTools.h"
 #include "InputMonitor.h"
 #include "KeyboardSwitchState.h"
+#include "ArticulationManager.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
 #include "OutputMeter.h"
@@ -145,6 +146,17 @@ public:
  MidiBuffer panelMidi;
  InputMonitor inputMonitor;
  KeyboardSwitchDisplay keyboardSwitchDisplay;
+ ArticulationDisplay articulationDisplay;
+ ArticulationQueue articulationQueue;
+ std::array<std::uint32_t,4> articulationBankRevision{};
+ // GUI thread with ui held; the callback validates the exact bank generation.
+ bool requestArticulation(int layer,int index){
+    if(layer<0||layer>=4||status=="LOADING")return false;
+    const auto& entries=rack.part[layer].bank.articulations;
+    if(index<0||size_t(index)>=entries.size()||entries[index].select<0)return false;
+    const auto& a=entries[index];
+    return articulationQueue.push({articulationBankRevision[layer],layer,a.domain,a.select});
+ }
  StringArray library=defaultLibrary(),favs;
  int selected=0;
  std::uint64_t waveformRevision=0,libraryRevision=0;
@@ -648,10 +660,12 @@ public:
     const bool newPrimary=paths[0]!=wanted[0] || !banks[0].zones.empty();
     if(newPrimary || recall)resetSourceAudition();
     for(int i=0;i<4;i++)if(paths[i]!=wanted[i] || !banks[i].zones.empty()){
-        std::swap(rack.part[i].bank,banks[i]);
+        std::swap(rack.part[i].bank,banks[i]);++articulationBankRevision[i];
         if(!recall){rack.part[i].reset();rack.part[i].pedal(inputMonitor.pedalDown());}
     }
     if(recall){
+        for(auto& revision:articulationBankRevision)++revision;
+        articulationQueue.discard();
         player.clear();rack.reset();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();
         if(recall->catalogue){
             auto& catalogue=*recall->catalogue;
@@ -671,7 +685,7 @@ public:
     if(newPrimary||recall){
         currentSwitch=engine.articulation;publishPlayhead();
     }
-    keyboardSwitchDisplay.publish(rack);
+    keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);
     repairing=false;recallPending=false;status="READY";
     if(recall)apply(*recall);
     return true;
@@ -903,19 +917,19 @@ public:
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void prepareToPlay(double fs,int)override{
-    player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
+    articulationQueue.discard();player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
     keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
     resetSourceAudition();
     requestedSource.store(0);
     ioStatus.prepare(fs);
-    keyboardSwitchDisplay.publish(rack);
+    keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);
     publishPlayhead();
  }
  void releaseResources()override{
-    requestedSource.store(sourceUnavailable);resetSourceAudition();
+    articulationQueue.discard();requestedSource.store(sourceUnavailable);resetSourceAudition();
     ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();
-    inputMonitor.clear();inputMonitor.publishPreview();keyboardSwitchDisplay.publish(rack);publishPlayhead();
+    inputMonitor.clear();inputMonitor.publishPreview();keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);publishPlayhead();
  }
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
@@ -970,8 +984,11 @@ public:
         transport=positionInfo->getIsPlaying();
     }
     hostTempo.store(std::isfinite(bpm)&&bpm>0?roundToInt(jmin(999.,bpm)*10.):0);
-    if(panic.exchange(false)){resetSourceAudition();player.clear();rack.reset();keys.reset();inputMonitor.clear();}
+    if(panic.exchange(false)){articulationQueue.discard();resetSourceAudition();player.clear();rack.reset();keys.reset();inputMonitor.clear();}
     if(player.begin(rack,engine.sr,bpm,transport,ppq))inputMonitor.clear();
+    ArticulationCommand command;
+    for(int count=0;count<64&&articulationQueue.pop(command);++count)
+        applyArticulationCommand(rack,articulationBankRevision,command);
     consumeSourceRequest();
     int pos=0,n=out.getNumSamples();
     panelMidi.clear();
@@ -1011,7 +1028,7 @@ public:
         lastAudioFrame=outputMeter.push(left,right,n);
     }
     ioStatus.finishBlock(n,lastMidiFrame,lastAudioFrame);
-    keyboardSwitchDisplay.publish(rack);
+    keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);
     publishPlayhead();playingStep=player.current;currentSwitch=engine.articulation;midi.clear();
  }
  static bool writePresetFile(const File& file,const MemoryBlock& block){

@@ -30,6 +30,7 @@ struct EditorTest {
     static bool relinkUI(const File& examples,const File& previews);
     static bool portableExample(const File& examples,const File& destination);
     static bool keyboardPanel(const File& previews);
+    static bool articulationPanel(const File& previews);
     static bool regionSource(const File& examples,const File& previews);
     static bool loopOverview(const File& examples,const File& previews);
     static bool regionBrowser(const File& examples,const File& previews);
@@ -276,6 +277,7 @@ static bool stereoSpectrum() {
 #include "PortableExample.h"
 #include "KeyboardMidi.h"
 #include "KeyboardUI.h"
+#include "ArticulationUI.h"
 #include "MacroRecall.h"
 #include "MacroUI.h"
 #include "MasterUI.h"
@@ -347,6 +349,8 @@ int main(int argc,char** argv){
         return EditorTest::macroPanel(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==2 && String(argv[1])=="--keyboard-midi")
         return keyboardMidi() ? 0 : 1;
+    if(argc==3 && String(argv[1])=="--articulations")
+        return EditorTest::articulationPanel(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==3 && String(argv[1])=="--keyboard")
         return EditorTest::keyboardPanel(File(String::fromUTF8(argv[2]))) ? 0 : 1;
     if(argc==2 && String(argv[1])=="--library-recall")
@@ -442,3 +446,4 @@ int main(int argc,char** argv){
     CHECK(!waitLoad(p)&&p.paths==paths&&p.mix.morph&&p.requested==paths);
     std::cout<<"Preset/session restore, MIDI, native FX controls, stereo spectrum, page renders and missing file recovery OK\n";
 }
+
