@@ -7,12 +7,101 @@ bool managerCachedFrench=false;
 std::vector<int> managerRows;
 ArticulationLayerState managerState;
 String managerNotice;
+bool switchEditing=false;
+int switchEditNote=-1,switchEditLayer=-1;
+std::uint32_t switchEditRevision=0;
+TextEditor switchNoteField,switchNameField;
+String switchNotice;
+static Box switchNoteBox(){return {425,476,210,56};}
+static Box switchNameBox(){return {425,610,988,56};}
+void layoutSwitchFields(){
+    const auto transform=AffineTransform::scale(scale());
+    switchNoteField.setBounds(switchNoteBox().toFloat().transformedBy(transform).toNearestInt());
+    switchNameField.setBounds(switchNameBox().toFloat().transformedBy(transform).toNearestInt());
+    for(auto* field:{&switchNoteField,&switchNameField})field->setFont(Font(FontOptions(24*scale())));
+}
+void closeSwitchEditor(){
+    if(!switchEditing)return;
+    switchEditing=false;p.switchLearn.store(-1);
+    switchNoteField.setVisible(false);switchNameField.setVisible(false);
+    managerCachedLayer=-1;
+}
+void openSwitchEditor(int note){
+    switchEditing=true;switchEditNote=note;switchEditLayer=managerLayer;
+    switchEditRevision=p.articulationBankRevision[managerLayer];switchNotice.clear();
+    p.switchLearn.store(-1);
+    switchNoteField.setText(String(p.switchMapping.target[note]),false);
+    switchNameField.setText(p.switchNames[managerLayer][note],false);
+    switchNameField.setTextToShowWhenEmpty(tr("Nom SFZ original","Original SFZ name"),Colour(0xff9aafc9));
+    layoutSwitchFields();switchNoteField.setVisible(true);switchNameField.setVisible(true);
+}
+void syncSwitchEditor(){
+    if(!switchEditing)return;
+    if(tab!=7||p.status=="LOADING"||switchEditRevision!=p.articulationBankRevision[switchEditLayer]){
+        closeSwitchEditor();return;
+    }
+    const bool visible=!statusOpen;
+    switchNoteField.setVisible(visible);switchNameField.setVisible(visible);
+    const int learned=p.switchLearn.load();
+    if(learned>=0&&p.switchLearn.exchange(-1)>=0){
+        switchNoteField.setText(String(learned),false);
+        switchNotice=tr("Note reçue. Cliquez sur Appliquer.","Note received. Click Apply.");
+    }
+}
+void switchEditorDraw(Graphics& g){
+    fill(g,managerArea(),back);
+    text(g,{425,254,750,44},tr("ÉDITEUR KEYSWITCH & MIDI LEARN","KEYSWITCH EDITOR & MIDI LEARN"),25,white,true,true);
+    badge(g,{1220,254,193,44},tr("Retour","Back"));
+    const int n=switchEditNote;
+    const bool editable=KeyswitchMapping::editable(p.rack,n);
+    text(g,{425,332,988,46},letter(switchEditLayer)+"  /  "+tr("Note SFZ : ","SFZ note: ")+String::fromUTF8(midiNoteName(n).c_str())+" ("+String(n)+")",24,cyan,true,true);
+    text(g,{425,394,988,55},tr("La réassignation MIDI affecte toutes les couches utilisant cette note SFZ.","MIDI remapping affects all layers using this SFZ note."),21,white,false,true);
+    text(g,{425,446,210,30},tr("NOTE MIDI (0–127)","MIDI NOTE (0–127)"),18,white,true,true);
+    badge(g,{659,476,350,56},p.switchLearn.load()==-2?tr("Annuler l’écoute","Cancel listening"):"MIDI Learn",p.switchLearn.load()==-2);
+    badge(g,{1030,476,383,56},tr("Note d’origine","Original note"));
+    text(g,{425,575,988,30},tr("NOM PERSONNALISÉ (COUCHE)","CUSTOM NAME (LAYER)"),18,white,true,true);
+    badge(g,{425,705,465,60},tr("Appliquer","Apply"),true,22);
+    badge(g,{910,705,503,60},tr("Réinitialiser les champs","Reset fields"),false,22);
+    if(!editable)text(g,{425,785,988,55},tr("Note partagée avec une condition ou une zone jouable : seul le nom est modifiable.","Shared with a condition or playable zone: name editing only."),20,violet,false,true);
+    else text(g,{425,785,988,55},tr("Choisissez une note libre. Les zones jouables et commandes SFZ sont protégées.","Choose a free note. Playable ranges and SFZ controls are protected."),20,white,false,true);
+    text(g,{425,857,988,55},switchNotice,22,cyan,true,true);
+    text(g,{425,929,988,50},tr("Le mapping est mémorisé dans le preset et la session, sans modifier la banque SFZ.","Mapping is stored in the preset and session without modifying the SFZ bank."),18,white,false,true);
+}
+void switchEditorMouse(Point<int> pt){
+    if(Box(1220,254,193,44).contains(pt)){closeSwitchEditor();repaint();return;}
+    if(Box(659,476,350,56).contains(pt)){
+        if(p.switchLearn.load()==-2){p.switchLearn.store(-1);switchNotice.clear();}
+        else if(KeyswitchMapping::editable(p.rack,switchEditNote)&&p.armSwitchLearn())
+            switchNotice=tr("Jouez une note sur votre clavier MIDI.","Play a note on your MIDI keyboard.");
+        else switchNotice=tr("MIDI Learn indisponible : relâchez les notes ou choisissez une commande isolée.","MIDI Learn unavailable: release notes or select an isolated switch.");
+    }else if(Box(1030,476,383,56).contains(pt)){
+        p.switchLearn.store(-1);switchNoteField.setText(String(switchEditNote),false);
+    }else if(Box(910,705,503,60).contains(pt)){
+        p.switchLearn.store(-1);switchNoteField.setText(String(switchEditNote),false);switchNameField.clear();
+    }else if(Box(425,705,465,60).contains(pt)){
+        p.switchLearn.store(-1);
+        const auto value=switchNoteField.getText().trim();
+        const int n=value.getIntValue();
+        if(value.isEmpty()||!value.containsOnly("0123456789")||!KeyswitchMapping::valid(n))
+            switchNotice=tr("Note invalide (0–127).","Invalid note (0–127).");
+        else if(n!=p.switchMapping.target[switchEditNote]&&!p.assignSwitch(switchEditNote,n))
+            switchNotice=tr("Conflit ou moteur occupé : note jouable, réservée ou déjà attribuée.","Conflict or engine busy: playable, reserved or already assigned note.");
+        else{
+            p.renameSwitch(switchEditLayer,switchEditNote,switchNameField.getText());
+            switchNotice=tr("Modification enregistrée dans le mapping courant.","Change saved in the current mapping.");
+        }
+    }
+    repaint();
+}
 static constexpr int managerPageSize=8;
 static Box managerButton(){return {350,1046,215,30};}
 static Box managerArea(){return {403,245,1035,761};}
 static Box managerRow(int row){return {425,442+row*54,988,49};}
 int managerPages()const{return jmax(1,(int(managerRows.size())+managerPageSize-1)/managerPageSize);}
-String managerName(const Articulation& a)const{return String::fromUTF8(articulationName(a,p.french).c_str());}
+String managerName(const Articulation& a)const{
+    if(a.select>=0&&p.switchNames[managerLayer][a.select].isNotEmpty())return p.switchNames[managerLayer][a.select];
+    return String::fromUTF8(articulationName(a,p.french).c_str());
+}
 String managerConditions(const Articulation& a)const{
     String result;
     auto append=[&](String prefix,int key){
@@ -20,7 +109,7 @@ String managerConditions(const Articulation& a)const{
         if(result.isNotEmpty())result+="  /  ";
         result+=prefix+String::fromUTF8(midiNoteName(key).c_str())+" ("+String(key)+")";
     };
-    append("KS ",a.select);
+    append("KS ",a.select<0?-1:p.switchMapping.target[a.select]);
     append(tr("Maint. ","Hold "),a.down);
     append(tr("Rel. ","Up "),a.up);
     append(tr("Préc. ","Prev. "),a.previous);
@@ -47,13 +136,13 @@ void refreshManager(){
         for(const auto& a:entries)names.push_back(managerName(a));
         std::stable_sort(managerRows.begin(),managerRows.end(),[&](int a,int b){return names[a].compareIgnoreCase(names[b])<0;});
     }else if(managerSort==2){
-        auto firstNote=[](const Articulation& a){return a.select>=0?a.select:a.down>=0?a.down:a.up>=0?a.up:a.previous;};
+        auto firstNote=[&](const Articulation& a){return a.select>=0?p.switchMapping.target[a.select]:a.down>=0?a.down:a.up>=0?a.up:a.previous;};
         std::stable_sort(managerRows.begin(),managerRows.end(),[&](int a,int b){return firstNote(entries[a])<firstNote(entries[b]);});
     }
     if(std::find(managerRows.begin(),managerRows.end(),managerFocus)==managerRows.end())managerFocus=-1;
 }
 void toggleManager(){
-    if(tab==7){tab=managerReturnTab;managerNotice.clear();}
+    if(tab==7){closeSwitchEditor();tab=managerReturnTab;managerNotice.clear();}
     else{
         managerReturnTab=tab;managerLayer=tab==5?target:0;
         managerCachedLayer=-1;tab=7;zoom=false;refreshManager();
@@ -66,6 +155,7 @@ String managerStatus(const Articulation& a)const{
     return a.select>=0?tr("Sélectionnée","Selected"):tr("Prête","Ready");
 }
 void managerDraw(Graphics& g){
+    if(switchEditing){switchEditorDraw(g);return;}
     refreshManager();
     p.articulationDisplay.read(managerLayer,managerState);
     const auto& bank=p.rack.part[managerLayer].bank;
@@ -110,16 +200,22 @@ void managerDraw(Graphics& g){
         String detail=managerName(a)+"  /  "+managerConditions(a)+"  /  "+String(a.regions)+tr(" régions"," regions");
         if(a.defaultLatch)detail+="  /  "+tr("Par défaut","Default");
         if(a.hasConflictingLabels())detail+="  /  "+tr("Labels multiples","Multiple labels");
-        text(g,{425,944,988,25},detail,18,white,false,true);
+        text(g,{425,944,790,25},detail,18,white,false,true);
         String extra;
         for(const auto& label:a.labels){if(extra.isNotEmpty())extra+="  /  ";extra+=String::fromUTF8(label.c_str());}
         if(a.lowKey<=a.highKey)extra+="  •  "+String::fromUTF8(midiNoteName(a.lowKey).c_str())+" – "+String::fromUTF8(midiNoteName(a.highKey).c_str());
-        text(g,{425,969,988,24},extra,16,white,false,true);
+        text(g,{425,969,790,24},extra,16,white,false,true);
+        if(a.select>=0)badge(g,{1223,945,190,43},tr("Éditer","Edit"),false,19);
     }else text(g,{425,946,988,46},tr("Choisissez une commande persistante ; les conditions momentanées restent pilotées en MIDI.","Select a persistent switch; momentary conditions remain MIDI-controlled."),18,white,false,true);
 }
 void managerMouse(int x,int y){
-    refreshManager();
     const Point<int> pt(x,y);
+    if(switchEditing){switchEditorMouse(pt);return;}
+    refreshManager();
+    if(Box(1223,945,190,43).contains(pt)&&managerFocus>=0){
+        const auto& a=p.rack.part[managerLayer].bank.articulations[managerFocus];
+        if(a.select>=0&&p.status!="LOADING"){openSwitchEditor(a.select);repaint();return;}
+    }
     if(Box(1220,254,193,44).contains(pt)){toggleManager();return;}
     for(int i=0;i<4;++i)if(Box(425+i*70,310,64,43).contains(pt)){
         managerLayer=i;refreshManager();repaint();return;

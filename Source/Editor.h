@@ -40,7 +40,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  bool presetDirtyCached=true;
  int presetRefresh=0;
  void timerCallback()override{
-    ScopedLock guard(p.ui);syncPreview();syncRegionFinder();
+    ScopedLock guard(p.ui);syncPreview();syncRegionFinder();syncSwitchEditor();
    #if REBORN_FACTORY_ONLY
     if(p.removalNotice){
         const auto notice=std::move(*p.removalNotice);
@@ -436,7 +436,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& w)override{
     ScopedLock guard(p.ui);int x=int(e.x/scale()),y=int(e.y/scale());
     if(w.deltaY==0 || (statusOpen && statusPanel().contains(x,y)))return;
-    if(tab==7&&managerArea().contains(x,y)){refreshManager();managerPage=jlimit(0,managerPages()-1,managerPage+(w.deltaY<0?1:-1));repaint();return;}
+    if(tab==7&&managerArea().contains(x,y)){if(switchEditing)return;refreshManager();managerPage=jlimit(0,managerPages()-1,managerPage+(w.deltaY<0?1:-1));repaint();return;}
     if(masterGainHit(x,y)){masterWheel(w.deltaY,e.mods.isShiftDown());return;}
     layout();
     for(const auto& d:knobs)if(isMacro(d.id) && macroCell(d).contains(x,y)){
@@ -487,11 +487,11 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
     if(managerButton().contains(x,y)){toggleManager();return;}
     if(tab==7&&managerArea().contains(x,y)){managerMouse(x,y);return;}
      if(at(1556,150,266,55)){p.setLanguage(x<1690);wasFrench=p.french;words();return;}
-    if(at(1373,145,173,64)){tab=6;zoom=false;return;}
+    if(at(1373,145,173,64)){closeSwitchEditor();tab=6;zoom=false;return;}
     if(tab==6&&at(400,241,1041,770)){midiMouse(x,y,e);return;}
-    if(at(1170,145,200,64)){tab=5;zoom=false;return;}
+    if(at(1170,145,200,64)){closeSwitchEditor();tab=5;zoom=false;return;}
     if(tab==5&&at(400,241,1041,770)){layersMouse(x,y,e);return;}
-    if(at(34,145,1130,64)){tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
+    if(at(34,145,1130,64)){closeSwitchEditor();tab=x<210?0:x<455?1:x<698?2:x<956?3:4;zoom=false;return;}
     if(masterMouseDown(x,y,e))return;
     for(int index=0;index<2;++index)if(macroBankButton(index).contains(x,y)){
         p.selectMacroBank(index);repaint();return;
@@ -568,7 +568,7 @@ class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndD
  void mouseUp(const MouseEvent&)override{finish();}
  void finish(){if(drag==-5)for(auto* a:p.xy)a->endChangeGesture();if(drag>=0)p.params[drag]->endChangeGesture();if(drag==-2)p.pitch=0;releaseKey(note,mouseChannel);drag=-1;draggingEq=false;}
  void resized()override{
-    layoutRegionFinder();
+    layoutRegionFinder();layoutSwitchFields();
     auto k=scale();search.setBounds(Box(86,326,264,44).toFloat().transformedBy(AffineTransform::scale(k)).toNearestInt());search.setFont(Font(FontOptions(21*k)));
  }
 public:
@@ -580,11 +580,18 @@ public:
     addAndMakeVisible(search);search.setColour(TextEditor::backgroundColourId,Colour(0xff121923));
     search.setColour(TextEditor::outlineColourId,Colours::transparentBlack);
     search.setColour(TextEditor::focusedOutlineColourId,cyan);search.setTextToShowWhenEmpty("Search instruments",Colour(0xff9aafc9));
+    for(auto* field:{&switchNoteField,&switchNameField}){
+        addChildComponent(*field);field->setColour(TextEditor::backgroundColourId,Colour(0xff121923));
+        field->setColour(TextEditor::outlineColourId,Colour(0xff506475));
+        field->setColour(TextEditor::focusedOutlineColourId,cyan);
+        field->setColour(TextEditor::textColourId,white);
+    }
+    switchNoteField.setInputRestrictions(3,"0123456789");switchNameField.setInputRestrictions(64);
     words();wasFrench=p.french;
     search.onTextChange=[this]{repaint();};
     setResizable(true,true);setResizeLimits(746,501,2239,1502);getConstrainer()->setFixedAspectRatio(1866./1252.);
     setSize(1120,751);startTimerHz(24);
  }
- ~Editor()override{stopTimer();search.removeMouseListener(&statusSearchClick);finish();stopPreview();}
+ ~Editor()override{stopTimer();closeSwitchEditor();search.removeMouseListener(&statusSearchClick);finish();stopPreview();}
 };
 

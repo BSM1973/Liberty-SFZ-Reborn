@@ -293,6 +293,28 @@ int testLibraryAU(const juce::File& bundle);
 int main(int argc,char** argv){
     using namespace reborn;
     ScopedJuceInitialiser_GUI gui;
+    if(argc==3 && String(argv[1])=="--keyswitch-recall"){
+        auto instance=std::make_unique<Plugin>();auto& p=*instance;
+        p.prepareToPlay(48000,512);
+        const auto example=File(String::fromUTF8(argv[2])).getChildFile("Articulations.sfz");
+        Plugin::Paths bankPaths{example.getFullPathName()};
+        p.loadSet(bankPaths,{});CHECK(waitLoad(p));
+        const int from=key("D2"),to=10;
+        CHECK(p.assignSwitch(from,to));p.renameSwitch(0,from,"Brillant");
+        MemoryBlock session,preset;p.getStateInformation(session);p.writeState(preset,true);
+        CHECK(p.assignSwitch(from,from));p.renameSwitch(0,from,{});
+        CHECK(p.readState(preset.getData(),int(preset.getSize()),true)&&waitLoad(p));
+        CHECK(p.switchMapping.target[from]==to&&p.switchNames[0][from]=="Brillant");
+        CHECK(p.assignSwitch(from,from));p.renameSwitch(0,from,{});
+        p.setStateInformation(session.getData(),int(session.getSize()));CHECK(waitLoad(p));
+        CHECK(p.switchMapping.target[from]==to&&p.switchNames[0][from]=="Brillant");
+        AudioBuffer<float> audio(2,512);MidiBuffer midi;
+        midi.addEvent(MidiMessage::noteOn(1,to,juce::uint8(100)),0);p.processBlock(audio,midi);
+        CHECK(p.engine.articulation==from);
+        midi.addEvent(MidiMessage::noteOff(1,to),0);p.processBlock(audio,midi);
+        CHECK(!p.engine.notes[from].down);
+        return 0;
+    }
     if(argc==2 && String(argv[1])=="--preset-identity"){
         Plugin proc;proc.prepareToPlay(48000,512);CHECK(waitLoad(proc));
         const auto dir=File::getSpecialLocation(File::tempDirectory).getNonexistentChildFile("RebornPresetIdentity","",false);

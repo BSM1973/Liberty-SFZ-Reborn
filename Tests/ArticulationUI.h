@@ -39,7 +39,32 @@ bool EditorTest::articulationPanel(const File& previews){
     midi.addEvent(MidiMessage::noteOff(10,12),0);render();
     UI_EXPECT(p.articulationDisplay.read(0,a)&&a.selected(p.engine.bank.articulations[0]));
     UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[0]));
+    // Edit the selected layer's persistent note, without changing its SFZ.
+    click({1300,editor.managerRow(1).getCentreY()});render();
+    click({1300,965});UI_EXPECT(editor.switchEditing&&editor.switchEditNote==14);
+    UI_EXPECT(screenshot(editor,previews,"07-Keyswitch-Editor-FR"));
+    editor.switchNoteField.setText("60",false);click({650,735});
+    UI_EXPECT(p.switchMapping.target[14]==14); // playable conflict
+    click({830,503});UI_EXPECT(p.switchLearn.load()==-2);
+    midi.addEvent(MidiMessage::noteOn(10,30,juce::uint8(99)),0);render();
+    UI_EXPECT(!p.engine.notes[30].down&&p.switchLearn.load()==30);
+    editor.syncSwitchEditor();UI_EXPECT(editor.switchNoteField.getText()=="30");
+    editor.switchNameField.setText("Brillant",false);click({650,735});
+    UI_EXPECT(p.switchMapping.target[14]==30&&p.switchNames[1][14]=="Brillant");
+    midi.addEvent(MidiMessage::noteOff(10,30),0);render();
+    midi.addEvent(MidiMessage::noteOn(10,12,juce::uint8(99)),0);render();
+    midi.addEvent(MidiMessage::noteOff(10,12),0);render();
+    midi.addEvent(MidiMessage::noteOn(10,14,juce::uint8(99)),0);render();
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[0]));
+    midi.addEvent(MidiMessage::noteOff(10,14),0);render();
+    midi.addEvent(MidiMessage::noteOn(10,30,juce::uint8(99)),0);render();
+    UI_EXPECT(p.articulationDisplay.read(1,b)&&b.selected(p.rack.part[1].bank.articulations[1]));
+    UI_EXPECT(editor.keyboardLegend(30).reserved&&editor.keyboardLegend(14).roles==0);
+    midi.addEvent(MidiMessage::noteOff(10,30),0);render();
     click({1750,177});UI_EXPECT(!p.french);
+    editor.setSize(1120,751);
+    UI_EXPECT(screenshot(editor,previews,"08-Keyswitch-Editor-Compact-EN"));
+    click({1300,275});UI_EXPECT(!editor.switchEditing&&editor.tab==7);
     editor.setSize(1120,751);
     UI_EXPECT(screenshot(editor,previews,"05-Articulations-Manager-Compact-EN"));
     click({1300,275});UI_EXPECT(editor.tab==0);

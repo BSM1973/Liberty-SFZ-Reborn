@@ -57,17 +57,20 @@ struct KeyboardLegend {
 KeyboardLegend keyboardLegend(int n)const{
     KeyboardLegend result;
     if(n<0||n>127)return result;
+    const int authored=p.switchMapping.authored(n);
+    if(authored<0){result.reserved=true;result.label=String::fromUTF8(midiNoteName(n).c_str());return result;}
     bool ambiguous=false;
-    for(const auto& part:p.rack.part){
-        const auto& bank=part.bank;
-        result.reserved|=bank.switches[n];
-        const auto roles=bank.keyboardRoles[n];
+    for(int layer=0;layer<4;++layer){
+        const auto& bank=p.rack.part[layer].bank;
+        result.reserved|=bank.switches[authored];
+        const auto roles=bank.keyboardRoles[authored];
         result.roles|=roles;
         if(!roles)continue;
-        const auto& name=bank.keyboardLabels[n];
-        if(name.empty())ambiguous=true;
+        const auto& custom=p.switchNames[layer][authored];
+        const auto& name=bank.keyboardLabels[authored];
+        if(custom.isEmpty()&&name.empty())ambiguous=true;
         else{
-            const auto next=String::fromUTF8(name.c_str());
+            const auto next=custom.isNotEmpty()?custom:String::fromUTF8(name.c_str());
             if(result.label.isEmpty())result.label=next;
             else if(result.label!=next)ambiguous=true;
         }
@@ -83,6 +86,9 @@ static Colour switchMomentary(){return Colour(0xffb19cff);}
 static Colour switchGap(){return Colour(0xff657184);}
 String keyboardDetail(int n,const KeyboardLegend& info)const{
     String result=String::fromUTF8(midiNoteName(n).c_str())+" ("+String(n)+")";
+    const int authored=p.switchMapping.authored(n);
+    if(authored<0)return result+"  /  "+tr("Note réassignée vers ","Note reassigned to ")+String(p.switchMapping.target[n]);
+    if(authored!=n)result+="  /  SFZ "+String(authored);
     if(!info.roles)return result+"  /  "+tr("Commande non assignée","Unassigned switch");
     if(info.roles&keyboardPersistent)result+="  /  KS";
     if(info.roles&(keyboardDown|keyboardUp))result+="  /  "+tr("Momentané","Momentary");
@@ -90,10 +96,11 @@ String keyboardDetail(int n,const KeyboardLegend& info)const{
     if(!info.reserved)result+="  /  "+tr("Non réservée","Non-reserved");
     for(int i=0;i<4;++i){
         const auto& bank=p.rack.part[i].bank;
-        if(!bank.keyboardRoles[n])continue;
-        const auto& name=bank.keyboardLabels[n];
-        if(name.empty())continue;
-        result+="  /  "+letter(i)+": "+String::fromUTF8(name.c_str());
+        if(!bank.keyboardRoles[authored])continue;
+        const auto& name=bank.keyboardLabels[authored];
+        const auto& custom=p.switchNames[i][authored];
+        if(name.empty()&&custom.isEmpty())continue;
+        result+="  /  "+letter(i)+": "+(custom.isNotEmpty()?custom:String::fromUTF8(name.c_str()));
     }
     return result;
 }
@@ -107,7 +114,8 @@ void keyboard(Graphics& g){
         const int n=base+i;
         const auto b=keyBox(i);
         const bool valid=n<128,black=MidiMessage::isMidiNoteBlack(i);
-        const auto state=valid?p.inputMonitor.state(n):InputMonitor::State::off;
+        const int authored=p.switchMapping.authored(n);
+        const auto state=valid&&authored>=0?p.inputMonitor.state(authored):InputMonitor::State::off;
         const auto legend=keyboardLegend(n);
         const bool marked=legend.reserved||legend.roles!=0;
         const bool labelC=oct!=2 && i%12==0;
@@ -126,8 +134,8 @@ void keyboard(Graphics& g){
             fill(g,label,Colour(0xffd5deeb));
             if(valid)text(g,label,"C"+String(n/12-1),17,back);
         }
-        const bool selected=keyboardState.isSelected(n);
-        const bool held=keyboardState.isHeld(n);
+        const bool selected=authored>=0&&keyboardState.isSelected(authored);
+        const bool held=authored>=0&&keyboardState.isHeld(authored);
         Colour ink=selected?switchActive():held?switchMomentary():
             !legend.roles?switchGap():(legend.roles&keyboardPersistent)?switchIdle():switchMomentary();
         if(legend.reserved){

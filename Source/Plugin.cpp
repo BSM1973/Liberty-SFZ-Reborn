@@ -14,6 +14,7 @@
 #include "InputMonitor.h"
 #include "KeyboardSwitchState.h"
 #include "ArticulationManager.h"
+#include "KeyswitchEditor.h"
 #include "DiskFiles.h"
 #include "OutputSpectrum.h"
 #include "OutputMeter.h"
@@ -104,7 +105,10 @@ public:
  struct Catalogue {
     StringArray files=defaultLibrary(),stars;
  };
+ using SwitchNames=std::array<std::array<String,128>,4>;
  struct Recall {
+    KeyswitchMapping switchMapping;
+    SwitchNames switchNames;
     Pattern pattern;
     Mix mix;
     Settings settings;
@@ -148,6 +152,25 @@ public:
  KeyboardSwitchDisplay keyboardSwitchDisplay;
  ArticulationDisplay articulationDisplay;
  ArticulationQueue articulationQueue;
+ KeyswitchMapping switchMapping;
+ KeyswitchInput switchInput;
+ SwitchNames switchNames;
+ // -2 armed, -1 idle, 0..127 captured. Only external MIDI learns.
+ std::atomic<int> switchLearn{-1};
+ bool armSwitchLearn(){
+    ScopedTryLock audio(getCallbackLock());
+    if(!audio.isLocked()||status=="LOADING"||switchInput.busy())return false;
+    switchLearn.store(-2);return true;
+ }
+ bool assignSwitch(int source,int dest){
+    ScopedTryLock audio(getCallbackLock());
+    return audio.isLocked()&&status!="LOADING"&&!switchInput.busy()&&switchMapping.assign(rack,source,dest);
+ }
+ void renameSwitch(int layer,int note,const String& name){
+    if(status!="LOADING"&&layer>=0&&layer<4&&KeyswitchMapping::valid(note)&&
+       (rack.part[layer].bank.keyboardRoles[note]&keyboardPersistent))
+        switchNames[layer][note]=name.trim().substring(0,64);
+ }
  std::array<std::uint32_t,4> articulationBankRevision{};
  // GUI thread with ui held; the callback validates the exact bank generation.
  bool requestArticulation(int layer,int index){
@@ -659,14 +682,30 @@ public:
     if(!audio.isLocked())return false;
     const bool newPrimary=paths[0]!=wanted[0] || !banks[0].zones.empty();
     if(newPrimary || recall)resetSourceAudition();
+    bool changedBank=false;
     for(int i=0;i<4;i++)if(paths[i]!=wanted[i] || !banks[i].zones.empty()){
+        changedBank=true;switchNames[i]={};
         std::swap(rack.part[i].bank,banks[i]);++articulationBankRevision[i];
         if(!recall){rack.part[i].reset();rack.part[i].pedal(inputMonitor.pedalDown());}
     }
+    if(changedBank||recall){
+        switchLearn.store(-1);
+        // A mapping belongs to the complete rack, not an unrelated replacement.
+        if(switchMapping.changed()&&!recall){
+            player.clear();rack.reset();keys.reset();inputMonitor.clear();switchInput.clear();
+        }
+        switchMapping={};
+    }
     if(recall){
+        for(int n=0;n<128;++n)if(recall->switchMapping.target[n]!=n)
+            switchMapping.assign(rack,n,recall->switchMapping.target[n]);
+        switchNames={};
+        for(int i=0;i<4;++i)for(int n=0;n<128;++n)
+            if(rack.part[i].bank.keyboardRoles[n]&keyboardPersistent)
+                switchNames[i][n]=recall->switchNames[i][n];
         for(auto& revision:articulationBankRevision)++revision;
         articulationQueue.discard();
-        player.clear();rack.reset();keys.reset();inputMonitor.clear();inputMonitor.publishPreview();
+        player.clear();rack.reset();keys.reset();inputMonitor.clear();switchInput.clear();inputMonitor.publishPreview();
         if(recall->catalogue){
             auto& catalogue=*recall->catalogue;
             if(library!=catalogue.files){std::swap(library,catalogue.files);++libraryRevision;}
@@ -917,8 +956,8 @@ public:
  void changeProgramName(int,const String&)override{}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void prepareToPlay(double fs,int)override{
-    articulationQueue.discard();player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
-    keys.reset();inputMonitor.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
+    switchLearn.store(-1);articulationQueue.discard();player=MidiTools{};rack.prepare(fs);outputTap.prepare(fs);outputMeter.prepare(fs);
+    keys.reset();inputMonitor.clear();switchInput.clear();inputMonitor.publishPreview();panelMidi.ensureSize(4096);
     playSampleRate.store(fs,std::memory_order_relaxed);
     resetSourceAudition();
     requestedSource.store(0);
@@ -927,9 +966,9 @@ public:
     publishPlayhead();
  }
  void releaseResources()override{
-    articulationQueue.discard();requestedSource.store(sourceUnavailable);resetSourceAudition();
+    switchLearn.store(-1);articulationQueue.discard();requestedSource.store(sourceUnavailable);resetSourceAudition();
     ioStatus.reset();outputMeter.reset();rack.reset();player.clear();keys.reset();
-    inputMonitor.clear();inputMonitor.publishPreview();keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);publishPlayhead();
+    inputMonitor.clear();switchInput.clear();inputMonitor.publishPreview();keyboardSwitchDisplay.publish(rack);articulationDisplay.publish(rack);publishPlayhead();
  }
  void inputPedal(int channel,bool down){
     if(inputMonitor.setPedal(channel,down))
@@ -937,12 +976,19 @@ public:
  }
  bool dispatchInput(const MidiMessage& m,int owner){
     if(m.isNoteOn()){
-        if(inputMonitor.press(owner,m.getNoteNumber()))player.down(rack,m.getNoteNumber(),m.getFloatVelocity());
+        const int physical=m.getNoteNumber();
+        int routed=owner==17?physical:switchMapping.authored(physical);
+        int armed=-2;
+        if(owner<16&&switchLearn.compare_exchange_strong(armed,physical))routed=-1;
+        const int note=switchInput.down(owner,physical,routed);
+        if(note>=0&&inputMonitor.press(owner,note))player.down(rack,note,m.getFloatVelocity());
     }else if(m.isNoteOff()){
-        if(inputMonitor.release(owner,m.getNoteNumber()))player.up(rack,m.getNoteNumber());
+        const int note=switchInput.up(owner,m.getNoteNumber());
+        if(note>=0&&inputMonitor.release(owner,note))player.up(rack,note);
     }else if(m.isAllSoundOff()){
-        resetSourceAudition();player.clear();rack.reset();inputMonitor.clear();
+        resetSourceAudition();player.clear();rack.reset();inputMonitor.clear();switchInput.clear();
     }else if(m.isAllNotesOff()){
+        switchInput.clear(owner);
         for(int note=0;note<128;++note)if(inputMonitor.release(owner,note))player.up(rack,note);
     }else if(m.isControllerOfType(64)){
         inputPedal(owner,m.getControllerValue()>=64);
@@ -984,8 +1030,8 @@ public:
         transport=positionInfo->getIsPlaying();
     }
     hostTempo.store(std::isfinite(bpm)&&bpm>0?roundToInt(jmin(999.,bpm)*10.):0);
-    if(panic.exchange(false)){articulationQueue.discard();resetSourceAudition();player.clear();rack.reset();keys.reset();inputMonitor.clear();}
-    if(player.begin(rack,engine.sr,bpm,transport,ppq))inputMonitor.clear();
+    if(panic.exchange(false)){switchLearn.store(-1);articulationQueue.discard();resetSourceAudition();player.clear();rack.reset();keys.reset();inputMonitor.clear();switchInput.clear();}
+    if(player.begin(rack,engine.sr,bpm,transport,ppq)){inputMonitor.clear();switchInput.clear();}
     ArticulationCommand command;
     for(int count=0;count<64&&articulationQueue.pop(command);++count)
         applyArticulationCommand(rack,articulationBankRevision,command);
@@ -1123,9 +1169,16 @@ public:
             route->setAttribute("path",folder);
             if(portable)PresetPaths::writeHint(*route,folder,presetFile,PresetPaths::Target::sampleFolder);
         }
+        for(int n=0;n<128;++n)if(switchNames[i][n].isNotEmpty()){
+            auto* name=el->createNewChildElement("switchName");
+            name->setAttribute("note",n);name->setAttribute("name",switchNames[i][n]);
+        }
         el->setAttribute("low",ch.lo);el->setAttribute("high",ch.hi);
         el->setAttribute("db",double(ch.db));el->setAttribute("pan",double(ch.pan));el->setAttribute("cents",double(ch.cents));
         el->setAttribute("mute",int(ch.mute));el->setAttribute("solo",int(ch.solo));
+    }
+    for(int n=0;n<128;++n)if(switchMapping.target[n]!=n){
+        auto* map=x.createNewChildElement("switchMap");map->setAttribute("from",n);map->setAttribute("to",switchMapping.target[n]);
     }
     if(!preset){
     for(const auto& path:library)if(!includedSound(path))x.createNewChildElement("file")->setAttribute("path",path);
@@ -1224,12 +1277,20 @@ public:
         auto path=c->getStringAttribute("path");
         if(!preset&&c->hasTagName("fav"))state->catalogue->stars.addIfNotAlreadyThere(path);
         if(!preset&&c->hasTagName("file")&&savedBankReference(path))state->catalogue->files.addIfNotAlreadyThere(path);
+        if(c->hasTagName("switchMap")){
+            const int from=c->getIntAttribute("from",-1),to=c->getIntAttribute("to",-1);
+            if(KeyswitchMapping::valid(from)&&KeyswitchMapping::valid(to))state->switchMapping.target[from]=to;
+        }
         if(!c->hasTagName("layer"))continue;
         if(index>=4)return false;
         references[index]=c;
         if(!fixedReference(*c,path))return false;
         wanted[index]=path;
         if(!opening && savedBankReference(path))readSampleFolders(index,*c,{});
+        for(auto* name:c->getChildIterator())if(name->hasTagName("switchName")){
+            const int n=name->getIntAttribute("note",-1);
+            if(KeyswitchMapping::valid(n))state->switchNames[index][n]=name->getStringAttribute("name").trim().substring(0,64);
+        }
         auto& ch=state->mix.layer[index++];
         ch.lo=jlimit(0,127,c->getIntAttribute("low"));
         ch.hi=jlimit(ch.lo,127,c->getIntAttribute("high",127));
