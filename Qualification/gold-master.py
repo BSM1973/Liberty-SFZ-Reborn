@@ -11,7 +11,7 @@ import struct
 import subprocess
 import xml.etree.ElementTree as ET
 
-VERSION = "0.11.1"
+VERSION = "0.12.0"
 # Frozen stock-catalogue regression inventory (Windows: 65, macOS: 66).
 REQUIRED = frozenset("""
 Advanced Articulation ArticulationAutomation ArticulationManager
